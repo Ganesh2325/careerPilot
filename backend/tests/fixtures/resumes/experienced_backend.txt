@@ -1,0 +1,27 @@
+PRIYA SHARMA
+Senior Backend Engineer
+priya.sharma@example.org
++1 (415) 555-0134
+https://priya-example.dev
+
+PROFESSIONAL EXPERIENCE
+
+Example Cloud Inc
+Senior Software Engineer                                   Mar 2021 – Present
+• Led migration of billing services from a monolith to microservices on Kubernetes.
+• Designed PostgreSQL partitioning for 2 TB of ledger data.
+
+Sample Retail Co.
+Software Engineer                                          07/2017 - 02/2021
+• Built order APIs in Java with Spring Boot and Kafka.
+
+Overlap Consulting
+Part-time Backend Consultant                               2020 - 2020
+• Reviewed Django code for a non-profit.
+
+EDUCATION
+Example State University
+Bachelor of Science in Computer Science, 2013 – 2017
+
+SKILLS
+Java | Go | Python | Kubernetes | Kafka | PostgreSQL | AWS

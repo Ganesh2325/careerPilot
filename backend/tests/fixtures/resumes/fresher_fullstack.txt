@@ -1,0 +1,44 @@
+Aarav Mehta
+aarav.mehta@example.com | +91 98765 43210 | linkedin.com/in/aarav-mehta-example | github.com/aarav-example
+Pune, India
+
+SUMMARY
+Backend-focused developer with internship experience building REST APIs in Java and Python.
+
+TECHNICAL SKILLS
+Languages: Java, Python, JavaScript, SQL
+Frameworks: Spring Boot, Django, React (Next.js)
+Databases: PostgreSQL, Redis
+Tools: Git, Docker, Postman, Kubeflow Pipelines
+
+INTERNSHIPS
+Software Engineering Intern | Example Fintech Pvt Ltd | Bengaluru        Jun 2024 – Aug 2024
+• Built 6 REST endpoints in Spring Boot for a payments reconciliation service.
+• Wrote integration tests with JUnit and reduced flaky test runs by
+  fixing shared database state.
+Backend Intern, Sample Labs                                             Jan 2024 - Mar 2024
+- Added Celery tasks to a Django app for nightly report generation.
+
+PROJECTS
+JobBoard Lite | github.com/aarav-example/jobboard-lite
+Tech Stack: Next.js, Django REST Framework, PostgreSQL
+• Job listing app with full-text search and saved searches.
+• Deployed with Docker on a single VM.
+Expense Splitter (React, Node.js, MongoDB)
+• Group expense tracker with settlement suggestions.
+
+EDUCATION
+B.Tech in Computer Engineering, Example Institute of Technology, Pune
+2021 – 2025 | CGPA: 8.4/10
+Higher Secondary (Class XII), Sample Junior College | 2021 | 88%
+
+CERTIFICATIONS
+• AWS Certified Cloud Practitioner – Amazon Web Services (2024)
+• Oracle Certified Associate, Java SE 8 Programmer, Oracle, 2023
+
+ACHIEVEMENTS
+• Finalist, Example State Hackathon 2023 (top 10 of 200 teams).
+• Solved 300+ problems on competitive programming platforms.
+
+LANGUAGES
+English, Hindi, Marathi

@@ -1,0 +1,137 @@
+# CareerPilot: Security and Privacy
+
+Status: Draft v0.1. This document describes engineering controls. It is not legal advice; the privacy section needs review by counsel before launch.
+
+## 1. Assets
+
+| Asset | Sensitivity | Where it lives |
+|---|---|---|
+| Resume files and extracted text | High (contact details, employment and education history) | Object storage (files), Postgres (text, facts) |
+| Verified professional facts | High | Postgres |
+| Work authorization, sponsorship, salary expectations | High | Postgres, only when the user enters them |
+| Account credentials | Critical | Postgres (Argon2 hashes only) |
+| Third-party OAuth tokens (Phase 6+) | Critical | Postgres, application-layer encrypted |
+| LLM provider keys, signing keys | Critical | Environment / secret manager only |
+| Generated documents, outreach drafts | High | Object storage, Postgres |
+| Audit logs | Medium | Postgres, append-only |
+
+## 2. Trust boundaries and threats
+
+```mermaid
+flowchart LR
+    B[Browser] -- TLS --> API
+    X[Extension] -- TLS, scoped token --> API
+    API --> DB[(Postgres)]
+    API --> OS[(Object storage)]
+    W[Workers] --> DB
+    W -- SSRF-safe client --> EXT[External sites and APIs]
+    W -- data-minimized prompts --> LLM[LLM providers]
+```
+
+| Threat | Control |
+|---|---|
+| Account takeover | Argon2id hashing, login throttling per IP and per account, generic auth error messages, email verification, short-lived access tokens, refresh rotation with reuse detection (reuse revokes the token family) |
+| Cross-user data access (IDOR) | Every query is filtered by owner in the service layer; object lookups use `get_object_or_404(Model, pk=..., owner=user)`; UUID primary keys; isolation tests per endpoint |
+| Malicious upload | Content-based type detection, extension allowlist, 5 MB limit, macro-enabled Office rejected, decompression limits for DOCX, optional ClamAV scan before parsing, parsing in a worker with time limits, files never served from the API origin with an executable content type |
+| XSS | React escaping; no `dangerouslySetInnerHTML` on user or external content; strict Content Security Policy; extracted text rendered as text |
+| CSRF | Refresh cookie is `SameSite=Lax` and scoped to `/api/v1/auth/`; the refresh endpoint also requires a custom header; other endpoints use bearer tokens, not cookies |
+| SQL injection | ORM only; raw SQL forbidden unless parameterized and reviewed |
+| SSRF | All outbound fetches of user-supplied or external URLs go through `common/security/url_safety.py`: http/https only, no embedded credentials, ports 80 and 443 only, DNS resolved and every address checked against private, loopback, link-local, multicast, reserved, and cloud metadata ranges; redirects re-validated per hop; response size and time limits |
+| Prompt injection | See [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md#8-prompt-injection-defense). Agents that read external content hold no side-effect tools; approvals and submissions require an authenticated user request |
+| Secrets leakage | Secrets only in environment or secret manager; structlog processor redacts known keys (`password`, `token`, `authorization`, `secret`, `api_key`, `cookie`) and never logs request bodies for upload, auth, or profile endpoints |
+| Abuse of automation | Auto-submit and outreach sending are off by default; per-user daily limits; per-source rate limits |
+| Dependency vulnerabilities | Pinned dependencies, Dependabot, `pip-audit` and `npm audit` in CI |
+
+## 3. Authentication and sessions
+
+- Email + password with Argon2id. Minimum length 10, checked against Django's common-password list and user-attribute similarity.
+- Access JWT lifetime 10 minutes, held in memory by the frontend. Refresh JWT lifetime 7 days, `HttpOnly`, `Secure`, `SameSite=Lax`, path `/api/v1/auth/`, rotated on every use and blacklisted after rotation.
+- Logout blacklists the refresh token and clears the cookie.
+- Password reset tokens are single-use, expire in 1 hour, and the reset endpoint responds the same way whether or not the email exists.
+- Google OAuth (when configured) uses authorization code flow with PKCE and `state`. Only the verified email and name are stored.
+- Users never type passwords for third-party services into CareerPilot. Third-party access uses OAuth or the user's own browser session.
+
+## 4. Authorization
+
+- Default DRF permission is `IsAuthenticated`. Unverified accounts can complete onboarding but cannot start agent workflows.
+- Service functions take the acting user and enforce ownership themselves, so Celery tasks and future callers cannot skip the check.
+- Celery tasks receive `user_id` and object IDs and re-load objects with the owner filter.
+- Protected state changes (application status, approvals) are only reachable through service functions that run the state machine. Serializers expose these fields as read-only.
+- Django admin is restricted to staff, served on a separate path, and does not list extracted resume text.
+
+## 5. File handling
+
+1. Request size limit enforced by the server and Django (`DATA_UPLOAD_MAX_MEMORY_SIZE`, `FILE_UPLOAD_MAX_MEMORY_SIZE`).
+2. Bytes are read once, SHA-256 computed, type detected by content (`apps/resumes/extraction/file_validation.py`).
+3. Stored under `users/{user_uuid}/resumes/{random_uuid}` with server-side encryption. The original filename is kept only as metadata, after sanitizing.
+4. Scan status recorded: `clean`, `infected`, `scan_skipped`, `scan_failed`. Infected files are deleted and the user is told.
+5. Downloads use short-lived presigned URLs with `Content-Disposition: attachment`.
+
+## 6. Data protection at rest and in transit
+
+- TLS everywhere in production, HSTS, secure cookies.
+- Postgres and object storage encrypted at rest by the provider.
+- OAuth tokens and other integration secrets additionally encrypted with Fernet keys from the environment; `MultiFernet` supports rotation.
+- Backups encrypted and covered by the same retention schedule.
+
+## 7. Logging and audit
+
+- Logs are JSON with `request_id`, `workflow_id`, `task_id`, `user_id` (UUID only). No resume text, prompt bodies, LLM outputs, tokens, or passwords.
+- `AuditLog` (append-only) records: sign-in, failed sign-in, password change, email verification, resume upload and deletion, fact verification, preference changes, permission grants and revocations, approvals, submissions, exports, deletion requests.
+- LLM prompts and outputs needed for debugging are stored on `AgentExecution` records (owned by the user, deleted with their data), not in logs.
+
+## 8. AI provider data handling
+
+- Only the fields an agent needs are sent. Contact details are replaced with placeholders in prompts where the task does not need them (for example matching).
+- Provider accounts must be configured with no training on submitted data and the shortest available retention. The provider and model for every call are recorded in the `LLMUsage` ledger.
+
+## 9. Privacy
+
+### 9.1 India: DPDP Act 2023 and DPDP Rules 2025
+
+The DPDP Rules were notified on 13 November 2025 with phased commencement. Data Protection Board provisions applied immediately, Consent Manager provisions from 13 November 2026, and the main obligations on Data Fiduciaries (notice, security safeguards, breach notification, retention, children's data, data principal rights) from 13 May 2027 ([PIB release](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&lang=2&reg=3), [timeline summary](https://legismith.com/dpdp-rules-2025-timeline/)). Content was rephrased for compliance with licensing restrictions. Counsel must confirm the dates and obligations in force at launch.
+
+Engineering requirements derived from this:
+
+| Obligation | Implementation |
+|---|---|
+| Standalone, plain-language consent notice stating purposes | Consent screen at sign-up and before each new processing purpose (resume processing, LLM processing, each integration). `ConsentRecord` stores notice version, purpose, timestamp, and withdrawal. |
+| Purpose limitation and data minimization | Fields collected only when a feature needs them. Sensitive eligibility fields are optional and never inferred. |
+| Withdrawal of consent as easy as giving it | Settings page toggles per purpose; withdrawal stops the related processing and triggers deletion where applicable. |
+| Data principal rights (access, correction, erasure, grievance, nomination) | Export (JSON + original files), in-place correction, account and resume deletion, grievance contact in the app and privacy notice. |
+| Reasonable security safeguards | Sections 2 to 7 of this document. |
+| Breach notification to the Board and affected users | Incident runbook with notification steps and templates; audit logs support scoping. |
+| Retention limits | Retention schedule below, enforced by scheduled purge jobs. |
+| Children's data | Sign-up restricted to 18+ unless verifiable parental consent is implemented. |
+
+### 9.2 Other jurisdictions
+
+Before accepting users from the EU/UK (GDPR / UK GDPR) or US states with comprehensive privacy laws, review lawful basis, cross-border transfer mechanisms, data processing agreements with LLM and hosting providers, and automated decision-making rules. Job matching here only ranks opportunities for the user and does not make decisions about the user, but this still needs to be assessed.
+
+### 9.3 Retention schedule (proposed)
+
+| Data | Retention |
+|---|---|
+| Account and profile | Until account deletion |
+| Uploaded resumes and generated documents | Until the user deletes them or the account; soft-deleted items purged after 30 days |
+| Agent execution records with prompts and outputs | 90 days, then summarized (counts, costs) and purged |
+| Job listings (not personal data) | 180 days after last verification |
+| Audit logs | 1 year |
+| Backups | 30 days rolling |
+
+### 9.4 Deletion
+
+Account deletion is a two-step request (confirm by email or re-authentication). It revokes integrations, deletes object storage files, deletes or anonymizes database rows, and records the completion in an audit entry that holds no personal data beyond the user UUID.
+
+## 10. External platform compliance
+
+- Each job source has a documented access method, terms review date, rate limit, and failure policy before it can be enabled.
+- No CAPTCHA solving, no anti-bot evasion, no login automation for third-party sites, no LinkedIn account automation or private profile scraping, no guessed email addresses.
+- Where automation is not permitted, the product offers an assisted workflow: prepared answers, documents, and a direct link for the user to complete the application.
+
+## 11. Browser extension (Phase 6)
+
+- Host permissions limited to supported ATS domains; other pages need an explicit user click (`activeTab`).
+- Never reads password or payment fields, never sends browsing history, never clicks final submit controls.
+- Authenticates with a short-lived token scoped to autofill reads, obtained through the web app; nothing long-lived in extension storage.
+- One-click disable in the popup and in the web app.

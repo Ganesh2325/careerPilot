@@ -1,0 +1,117 @@
+# CareerPilot: Implementation Roadmap
+
+Status: Draft v0.1
+
+Each phase ends with a working, tested vertical slice. A phase is complete only when its acceptance check passes end to end and the checks in "Definition of done" pass.
+
+## Definition of done (every phase)
+
+- Backend: `ruff check`, `ruff format --check`, `mypy` on typed packages, `pytest` green, `makemigrations --check` reports no missing migrations.
+- Frontend: `eslint`, `tsc --noEmit`, `vitest` green, `next build` succeeds.
+- The phase's acceptance flow passes in Playwright against Docker Compose.
+- API schema regenerated; docs updated.
+- Any mocked external service is named in the phase report and labeled in the UI.
+
+## Phase overview
+
+| Phase | Goal | Acceptance check | Status |
+|---|---|---|---|
+| 0 | Design docs and framework-independent core | Docs reviewed; pure-Python resume extraction tested | **Done** (this change) |
+| 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | In progress |
+| 2 | Job discovery engine | Jobs discovered from at least two permitted methods, with provenance, filters, and deduplication | Not started |
+| 3 | Multi-agent system | One natural-language request runs a real workflow with live agent status | Not started |
+| 4 | Resume tailoring | Truthful job-specific resume with explained changes; original reused when it fits | Not started |
+| 5 | Application preparation | Complete package reviewed and approved per application; tracked status | Not started |
+| 6 | Automation and integrations | Browser-assisted autofill on supported pages; user keeps final control | Not started |
+| 7 | Advanced intelligence | Company research, outreach drafts, interview prep, scheduling, analytics | Not started |
+
+## Phase 0: Design and core (done)
+
+- Five design documents in `docs/`.
+- `backend/common/skills.py`: skill taxonomy with aliases and categories.
+- `backend/apps/resumes/extraction/`: file type validation, text extraction (DOCX, TXT; PDF when pypdf is installed), deterministic profile extraction with line-level provenance and date validation.
+- `backend/common/security/url_safety.py`: SSRF-safe URL validation for user-supplied links.
+- pytest suite for the above, runnable with no third-party packages except pytest.
+
+## Phase 1: Production foundation
+
+Backend
+1. Scaffold Django project `config/` with split settings, ASGI, Celery app, structlog, request-ID middleware.
+2. `accounts`: custom `User` (UUID PK, email login), Argon2 hashing, register, login, refresh (rotating, blacklisted), logout, email verification, password reset, consent records, account deletion request.
+3. `profiles`: `CandidateProfile`, `ProfileVersion`, `VerifiedProfessionalFact` (type, payload, source span, verification status, source resume version).
+4. `resumes`: `Resume`, `ResumeVersion` (immutable original), upload endpoint with validation and storage, extraction Celery task wrapping the Phase 0 extractor, extraction review and confirm endpoints.
+5. `preferences`: `CareerSearchProfile` with target and excluded companies, `UserAutomationPermission` (all off by default).
+6. `audit`: `AuditLog` for auth events, uploads, profile verification, permission changes, deletion requests.
+7. Dashboard summary endpoint computing counts from tables; untracked metrics returned as `null`.
+8. Ownership-scoped querysets in every service. Isolation tests for every endpoint.
+9. OpenAPI schema and Swagger UI. Health endpoints.
+
+Frontend
+1. Scaffold Next.js with TypeScript, Tailwind, shadcn/ui, TanStack Query, design tokens for light and dark themes.
+2. Landing page (hero, how it works, agent architecture visual, features, security and control, FAQ, CTA). Pricing section omitted until pricing is decided.
+3. Auth pages: sign up, sign in, forgot password, reset password, verify email. Route protection.
+4. Onboarding wizard (9 steps) with resumable progress stored on the server.
+5. Resume review screen: extracted items grouped by section, each with its source lines, confirm/edit/delete, issue badges.
+6. Career profile and preferences screens.
+7. Dashboard with real counts and next actions. App shell with the full navigation; screens for later phases show what the phase will deliver and are not linked to fake data.
+
+Infrastructure
+1. `docker-compose.yml`: postgres, redis, minio (with bucket bootstrap), backend (uvicorn), worker, beat, frontend, optional clamav.
+2. `.env.example` covering every variable.
+3. GitHub Actions CI running the definition-of-done checks.
+
+Tests
+- Auth flows, token rotation, email verification gate.
+- Upload validation (type spoofing, oversize, macro DOCX, zip bomb).
+- Extraction task and review/confirm flow.
+- Data isolation across two users for every endpoint.
+- Frontend: onboarding, auth, resume upload and review, dashboard loading and error states.
+- Playwright: Scenario A end to end.
+
+## Phase 2: Job discovery engine
+
+- `JobSource`, `JobListing`, `JobSourceReference`, `JobSkill`, `JobSearchRun`, `JobDeduplicationRecord`, `SavedJob`.
+- Adapter interface and registry with permission checks.
+- Adapters: manual entry, user-provided URL (fetch through SSRF-safe client, parse JSON-LD `JobPosting` when present), and public ATS job boards after reviewing each provider's current documentation and terms.
+- A clearly labeled mock adapter for tests and demos.
+- Canonical URL normalization, ATS ID extraction, exact and probable duplicate detection with provenance.
+- Freshness tracking: posted, first discovered, last verified, last accessed; stale and closed marking; repost detection.
+- Jobs list with filters and detail pages; save and reject.
+
+## Phase 3: Multi-agent system
+
+- `AgentDefinition`, `AgentWorkflow`, `AgentTask`, `AgentExecution`, `AgentToolExecution`, `AgentWorkflowEvent`, `AgentError`, `AgentApprovalRequest`, `LLMUsage`.
+- Provider abstraction with OpenAI, Anthropic, Gemini adapters and the mock provider.
+- Intent parser, deterministic planner, executor, sweeper, cancellation.
+- Matching agent (deterministic prefilter + LLM on shortlist), QA framework.
+- SSE event stream; AI Job Assistant and Agent Activity screens.
+- Evaluation harness with first datasets.
+
+## Phase 4: Resume tailoring
+
+- Resume selection (reuse when it fits), tailoring agent, claim-to-fact linking, all resume gates, diff view, PDF and DOCX rendering with page count, version history and restore.
+
+## Phase 5: Application preparation
+
+- Cover letter agent, application preparation agent, field classification, application state machine, approval records, quality checklist, Kanban and table tracker, status history.
+
+## Phase 6: Automation and integrations
+
+- Manifest V3 extension with scoped, short-lived tokens; field detection and autofill on supported domains; never clicks final submit.
+- Integration management (connect, disconnect, revoke).
+- User-authorized Gmail job-alert parsing (read-only scope).
+- Submission tracking with evidence.
+
+## Phase 7: Advanced intelligence
+
+- Company intelligence with cited sources, recruiter outreach drafts, interview preparation, follow-up reminders, scheduled searches, analytics, preference feedback loop.
+
+## Risks and dependencies
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| ATS and job-board terms change | A source becomes unusable | Per-source permission status and review date; adapters isolated; failure tolerated by workflows |
+| LLM output quality varies by provider | Bad drafts | Evaluation baselines per prompt and model; deterministic gates; user review |
+| LLM cost growth | Budget overrun | Staged pipeline, caching, quotas, ledger |
+| Resume layouts the parser misreads | Wrong profile data | Provenance shown in review; user verification is mandatory |
+| Development sandbox without package registry access | Framework code cannot be installed or tested here | Phase 0 core uses only the standard library; framework phases need registry access (see README) |
