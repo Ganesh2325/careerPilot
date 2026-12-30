@@ -349,6 +349,242 @@ export interface ResumeDetail extends Resume {
   versions: ResumeVersionSummary[];
 }
 
+// ----------------------------------------------------------------------------- resume tailoring (Phase 4)
+// Contract: /api/v1/resumes/document/, tailor/, generations/*.
+
+export const PAGE_SIZES = ["A4", "LETTER"] as const;
+export type PageSize = (typeof PAGE_SIZES)[number];
+
+/** Where a piece of text came from: copied from a verified fact, or rephrased from one. */
+export type ContentSource = "original" | "rephrased";
+
+export const RESUME_SECTION_KEYS = [
+  "skills",
+  "experience",
+  "internships",
+  "projects",
+  "education",
+  "certifications",
+  "achievements",
+] as const;
+export type ResumeSectionKey = (typeof RESUME_SECTION_KEYS)[number];
+
+export interface ResumeContact {
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  location: string | null;
+  links: Array<{ kind: string; url: string }>;
+}
+
+export interface ResumeDocumentSummary {
+  text: string;
+  fact_ids: Uuid[];
+  source: ContentSource;
+}
+
+export interface ResumeBullet {
+  id: string;
+  text: string;
+  fact_id: Uuid;
+  source: ContentSource;
+  /** The verified wording when `source` is "rephrased". */
+  original_text: string | null;
+}
+
+/** One entry in a section. In the skills section: one item per category, heading = category, tags = skills. */
+export interface ResumeItem {
+  id: string;
+  fact_id: Uuid | null;
+  heading: string;
+  subheading: string | null;
+  meta: string | null;
+  url: string | null;
+  bullets: ResumeBullet[];
+  tags: string[];
+}
+
+export interface ResumeSection {
+  key: ResumeSectionKey;
+  title: string;
+  items: ResumeItem[];
+}
+
+export interface ResumeDocument {
+  page_size: PageSize;
+  contact: ResumeContact;
+  summary: ResumeDocumentSummary | null;
+  sections: ResumeSection[];
+}
+
+export interface ResumeLayout {
+  page_count: number;
+  page_limit: number;
+  font_size_pt: number;
+  margin_in: number;
+  fits: boolean;
+}
+
+export interface MasterDocumentResponse {
+  document: ResumeDocument;
+  layout: ResumeLayout;
+  profile_version: number;
+  /** Number of verified facts the document was built from. */
+  verified_facts: number;
+}
+
+export const CHANGE_TYPES = [
+  "section_reordered",
+  "item_reordered",
+  "item_removed",
+  "bullet_removed",
+  "bullet_reordered",
+  "bullet_rephrased",
+  "skills_reordered",
+  "summary_rephrased",
+] as const;
+export type ChangeType = (typeof CHANGE_TYPES)[number];
+
+export interface ResumeChange {
+  id: string;
+  order: number;
+  type: ChangeType;
+  section: string | null;
+  target_id: string | null;
+  before: string | null;
+  after: string | null;
+  reason: string;
+  fact_ids: Uuid[];
+  source: NarrativeSource;
+  reverted: boolean;
+  revertible: boolean;
+}
+
+export type KeywordImportance = "required" | "preferred";
+
+export interface KeywordCoverageEntry {
+  keyword: string;
+  importance: KeywordImportance;
+  in_profile: boolean;
+  in_original: boolean;
+  in_tailored: boolean;
+}
+
+/** Fractions from 0 to 1. */
+export interface CoveragePair {
+  original: number;
+  tailored: number;
+}
+
+export interface KeywordCoverage {
+  keywords: KeywordCoverageEntry[];
+  required_coverage: CoveragePair;
+  preferred_coverage: CoveragePair;
+  /** Job keywords that are not in the verified profile. They are never added to the resume. */
+  gaps: string[];
+  stuffing: { max_repeats: number; passed: boolean };
+}
+
+export const QUALITY_GATE_KEYS = [
+  "factual_accuracy",
+  "skills_authenticity",
+  "experience_consistency",
+  "date_consistency",
+  "keyword_relevance",
+  "grammar",
+  "ats_readability",
+  "page_count",
+  "professional_formatting",
+] as const;
+export type QualityGateKey = (typeof QUALITY_GATE_KEYS)[number];
+
+export type GateSeverity = "block" | "warn" | "info";
+
+export interface QualityGate {
+  key: string;
+  label: string;
+  passed: boolean;
+  severity: GateSeverity;
+  findings: string[];
+}
+
+export interface QualityReport {
+  passed: boolean;
+  gates: QualityGate[];
+}
+
+export const GENERATION_STATUSES = ["pending", "running", "completed", "failed", "blocked"] as const;
+export type GenerationStatus = (typeof GENERATION_STATUSES)[number];
+
+export type TailorDecision = "reuse_original" | "tailored";
+
+export interface GenerationJobRef {
+  id: Uuid;
+  title: string;
+  company_name: string;
+}
+
+export interface TailorOptions {
+  page_limit: number;
+  page_size: PageSize;
+}
+
+export interface ResumeGeneration {
+  id: Uuid;
+  status: GenerationStatus;
+  /** Null when the job was deleted after the generation. */
+  job: GenerationJobRef | null;
+  profile_version: number;
+  options: TailorOptions;
+  decision: TailorDecision | null;
+  decision_reason: string;
+  document: ResumeDocument | null;
+  original_document: ResumeDocument | null;
+  changes: ResumeChange[];
+  keyword_coverage: KeywordCoverage | null;
+  quality: QualityReport | null;
+  layout: ResumeLayout | null;
+  original_layout: ResumeLayout | null;
+  provider: { name: string; model: string; is_mock: boolean };
+  rephrasing_source: "llm" | "none";
+  accepted_at: IsoDateTime | null;
+  saved_version_id: Uuid | null;
+  workflow_id: Uuid | null;
+  error: { code: string; message: string } | null;
+  created_at: IsoDateTime;
+  completed_at: IsoDateTime | null;
+}
+
+export interface ResumeGenerationSummary {
+  id: Uuid;
+  status: GenerationStatus;
+  job: GenerationJobRef | null;
+  decision: TailorDecision | null;
+  quality_passed: boolean | null;
+  page_count: number | null;
+  changes_count: number;
+  accepted_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+}
+
+export interface TailorInput {
+  job_id: Uuid;
+  /** 1-4; the server falls back to the profile's resume_page_limit. */
+  page_limit?: number;
+  page_size?: PageSize;
+  /** Generate again even when a generation with the same options exists. */
+  force?: boolean;
+}
+
+export interface GenerationListQuery {
+  job_id?: Uuid;
+  status?: GenerationStatus;
+  accepted?: boolean;
+  page?: number;
+}
+
+export type ExportFormat = "pdf" | "docx";
+
 // ----------------------------------------------------------------------------- dashboard
 
 export interface PipelineMetric {
@@ -365,7 +601,8 @@ export interface DashboardSummary {
     experience_level: ExperienceLevel | null;
     profile_version: number;
   };
-  resumes: { count: number; latest_extraction_status: ExtractionStatus | null };
+  /** `tailored`: accepted tailored resume versions (Phase 4). */
+  resumes: { count: number; latest_extraction_status: ExtractionStatus | null; tailored: number };
   facts: Record<FactStatus, number>;
   search_profiles: number;
   pipeline: Record<string, PipelineMetric>;
@@ -579,13 +816,14 @@ export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number];
 export const STAGE_STATUSES = ["pending", "running", "completed", "failed", "skipped"] as const;
 export type StageStatus = (typeof STAGE_STATUSES)[number];
 
-/** Stage keys in display order. `later_phases` is always skipped in Phase 3. */
+/** Stage keys in display order. `later_phases` stands for work of later phases and is skipped. */
 export const WORKFLOW_STAGE_KEYS = [
   "understanding_request",
   "loading_profile",
   "searching_jobs",
   "removing_duplicates",
   "evaluating_matches",
+  "customizing_resumes",
   "quality_checks",
   "compiling_report",
   "later_phases",
@@ -724,6 +962,19 @@ export interface ReportSource {
   error_message: string | null;
 }
 
+/** A resume the workflow prepared for a shortlisted job (Phase 4). */
+export interface ReportDocument {
+  job_id: Uuid;
+  title: string;
+  company_name: string;
+  generation_id: Uuid;
+  decision: TailorDecision | null;
+  quality_passed: boolean | null;
+  page_count: number | null;
+  changes_count: number;
+  gaps: string[];
+}
+
 export interface WorkflowReport {
   headline: string;
   overview: string;
@@ -765,6 +1016,8 @@ export interface WorkflowReport {
   limitations: string[];
   skipped_outcomes: Array<{ outcome: string; available_in_phase: number }>;
   next_steps: Array<{ title: string; href: string }>;
+  /** Prepared resumes (Phase 4). Absent in reports stored before Phase 4. */
+  documents?: ReportDocument[];
   cost: TokenCost;
   generated_at: IsoDateTime;
 }
@@ -878,6 +1131,8 @@ export interface AgentSettings {
   max_jobs_per_run: number;
   min_match_score: number;
   max_shortlist: number;
+  /** 0-10; 0 turns resume tailoring off (Phase 4). */
+  max_tailored_resumes: number;
   llm_explanations_enabled: boolean;
   daily_token_budget: number;
   concurrency: number;

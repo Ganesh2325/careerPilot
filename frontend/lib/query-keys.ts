@@ -1,5 +1,5 @@
 // Every TanStack Query key in one place so invalidation stays consistent.
-import type { CompanyKind, WorkflowListQuery } from "./types.ts";
+import type { CompanyKind, GenerationListQuery, WorkflowListQuery } from "./types.ts";
 
 export const queryKeys = {
   me: ["auth", "me"] as const,
@@ -17,6 +17,11 @@ export const queryKeys = {
   resumes: ["resumes"] as const,
   resume: (id: string) => ["resumes", "detail", id] as const,
   resumeVersion: (id: string) => ["resumes", "version", id] as const,
+  masterDocument: ["resumes", "document"] as const,
+  generations: ["resumes", "generations"] as const,
+  generationLists: ["resumes", "generations", "list"] as const,
+  generationList: (query: GenerationListQuery) => ["resumes", "generations", "list", query] as const,
+  generation: (id: string) => ["resumes", "generations", "detail", id] as const,
   jobs: ["jobs"] as const,
   jobList: (query: Record<string, unknown>) => ["jobs", "list", query] as const,
   job: (id: string) => ["jobs", "detail", id] as const,

@@ -14,7 +14,7 @@ for all server state, and Tailwind CSS 4. Setup and scripts are in `frontend/REA
 | `components/<area>/` | Screen components. Route files stay thin: they export `metadata` and render one component.                                                                                                                                           |
 | `hooks/`             | TanStack Query hooks per API area, with the cache invalidation for each mutation.                                                                                                                                                    |
 | `lib/`               | Framework-free modules (no React, no Next.js). Relative imports use explicit `.ts` extensions so Node can run them directly for tests.                                                                                               |
-| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for Phase 3).                                                                      |
+| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for Phase 3; Phase 4 tailoring is in `resumes.ts`).                                |
 | `lib/types.ts`       | Shared API types, mirroring the backend serializers.                                                                                                                                                                                 |
 | `lib/query-keys.ts`  | Every query key.                                                                                                                                                                                                                     |
 | `tests/unit/`        | `node:test` suites for `lib/`.                                                                                                                                                                                                       |
@@ -58,7 +58,7 @@ contain no data and no actions.
   workflow history with a status filter. `activity/` is polled every 3 s while a workflow runs and every
   30 s otherwise, and not at all while the tab is hidden (`document.visibilityState` through
   `hooks/visibility.ts`; TanStack Query's focus manager refetches when the tab returns).
-- **Orchestrator settings.** Agents (only enabled Phase 3 agents can be switched), sources (only available
+- **Orchestrator settings.** Agents (only enabled agents up to the current phase can be switched), sources (only available
   ones), numeric limits validated with the contract ranges (`lib/agent-settings.ts`), the AI explanations
   switch, and the Usage and cost panel. The UI never asks for or shows API keys; they are server
   environment variables (`GEMINI_API_KEY`).
@@ -68,6 +68,118 @@ contain no data and no actions.
 Contract gaps handled defensively: the workflow list `status` filter is sent as `?status=`; recent tasks
 link to their workflow only when the server includes a `workflow_id`; component weights and scores are
 shown as percentages whether the server sends fractions or 0–100 (`componentScale` in `lib/match.ts`).
+
+## Phase 4 screens (Resume Studio: tailoring, comparison, quality, export)
+
+| Route                            | Component                                     | Endpoints                                                                                                                                                                                                                                        |
+| -------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/resumes?tab=uploads` (default) | `components/resumes/uploads-tab.tsx`          | Phase 1 resume endpoints; `GET resumes/versions/{id}/` also resolves `?version=<id>` to its resume                                                                                                                                               |
+| `/resumes?tab=master`            | `components/resumes/master-resume-tab.tsx`    | `GET resumes/document/` (422 `no_verified_facts` = empty state), `GET resumes/document/export/?format=pdf\|docx`                                                                                                                                 |
+| `/resumes?tab=tailored`          | `components/resumes/tailored-tab.tsx`         | `GET resumes/generations/?status=&accepted=&page=`                                                                                                                                                                                               |
+| `/resumes/tailor/[id]`           | `components/resumes/generation-view.tsx`      | `GET resumes/generations/{id}/` (polled), `POST resumes/tailor/` (regenerate, `force: true`), `POST .../changes/{change_id}/revert/` and `/restore/`, `POST .../accept/`, `GET .../export/?format=pdf\|docx`, `DELETE resumes/generations/{id}/` |
+| `/jobs/[id]`                     | `components/jobs/job-tailor-panel.tsx`        | `POST resumes/tailor/` (optional `page_limit`, `page_size`), `GET resumes/generations/?job_id=`, `GET profile/` (default page limit hint)                                                                                                        |
+| `/agents/workflows/[id]`         | `components/agents/report-view.tsx`           | `report.documents` ("Prepared resumes")                                                                                                                                                                                                          |
+| `/agents/settings`               | `components/agents/orchestrator-settings.tsx` | `max_tailored_resumes` (0–10, 0 turns tailoring off) in `GET`/`PUT agent/settings/`                                                                                                                                                              |
+| `/dashboard`                     | `components/dashboard/dashboard-view.tsx`     | `resumes.tailored` from `GET dashboard/summary/`                                                                                                                                                                                                 |
+
+- **Tabs.** The Resume Studio tab is `?tab=uploads|master|tailored` (`parseStudioTab` and `studioHref` in
+  `lib/generation.ts`); an unknown value opens Uploads. Switching tabs uses `router.replace` so the back
+  button is not filled with tab changes. The page wraps the studio in `Suspense` because it reads
+  `useSearchParams`.
+- **Uploads.** Unchanged, except that tailored versions (`kind: "tailored"`) show a "Tailored" badge, hide
+  "Analyze again" and "Set as master", show no extraction results, and are never polled for analysis
+  (`isVersionAnalyzing`). `?tab=uploads&version=<id>` opens the resume that owns the version; the
+  generation page links there after "Accept and save as version".
+- **Master resume.** A paper-style preview of `GET document/`, layout facts (pages against the limit, font
+  size, margins, paper size, whether it fits), the verified-facts count and profile version, per-section
+  counts, a link to `/profile/review`, and PDF/DOCX export. Verifying facts or editing the profile
+  refetches the document.
+- **Tailored.** Generation rows (job, "Original kept" or "Tailored", quality pass or fail, pages,
+  changes count, saved, date) with status and saved filters (local state; any change resets to page 1)
+  and previous/next pagination.
+- **Generation view.** While `pending` or `running` it polls every 1.5 s (`generationPollInterval`) and
+  shows a three-step stepper (`generationProgressSteps`). The API only reports pending, running and a
+  terminal status, so the steps never claim a finer stage than that. The header has the job link, status,
+  decision, quality, pages against the limit, paper size, and the provider badge ("Gemini · model", or
+  "Demo mode — no AI rephrasing" when `provider.is_mock` or `rephrasing_source` is `"none"`, with an
+  explanation). A failed quality report shows a danger alert with the blocking gates before anything else.
+  Below: the comparison, the change list, quality gates, keyword coverage, and an actions card (export,
+  accept, regenerate with the same or different page limit and size, delete with a confirm dialog).
+  "Accept and save as version" is disabled with the reason from `acceptBlockReason` (not ready, failed,
+  quality failed, already saved); the server's 409 `quality_blocked` and `not_completed` are explained too.
+- **Keyword coverage.** Required then preferred keywords, missing ones first (`sortKeywords`). Each
+  presence cell shows "Yes" or "No" as text next to a decorative ✓ or ✗. Bars show original and tailored
+  coverage with the change in points; the stuffing result is a badge. The gaps panel lists
+  `keyword_coverage.gaps` (de-duplicated, required first) with the fixed notice "These skills appear in
+  the job but not in your verified profile. They were not added. Add one to your profile only if it is
+  true." and a link to `/profile/review`.
+- **Quality gates.** Failed before passed, then block, warn, info, then the contract order (`sortGates`),
+  each with its severity and findings.
+- **Job detail.** "Tailor resume" in the action row jumps to the Tailored resumes card, which has the page
+  limit and size form ("Profile default" leaves the value out of the request), tailoring errors with the
+  next step (403 `email_not_verified`, 422 `no_verified_facts`), and the job's generations. A successful
+  request (202 new or 200 existing) navigates to the generation.
+- **Workflow report.** "Prepared resumes" lists `report.documents` (job, decision, quality, pages, changes,
+  gap chips with the same notice, link to the generation); `report-text.ts` includes the section. Reports
+  stored before Phase 4 have no `documents` and show no section. The stage stepper and task graph render
+  the server's stage list, so `customizing_resumes` needs no special handling; `WORKFLOW_STAGE_KEYS` lists
+  it for fixtures.
+- **Agents.** `CURRENT_PHASE` is 4, so `resume_tailoring` (phase 4) can be switched in settings when the
+  server reports it enabled.
+
+### Comparison and highlights
+
+`components/resumes/resume-paper.tsx` renders a `ResumeDocument` as semantic HTML: the name as a heading,
+a contact line, one `<section>` per document section with a heading, entries with the meta (dates,
+location) right-aligned, bullet lists, and one "Category: skill, skill" line per skills item. The sheet uses
+the page's aspect ratio (A4 8.27 × 11.69 in, Letter 8.5 × 11 in) as its minimum height, margins as a
+percentage of the page width, and a font size in container query units (`cqw`) derived from
+`layout.font_size_pt`, so the preview scales like the printed page (with an 11 px floor for legibility).
+The sheet keeps fixed light colors (`bg-white`, zinc text) in dark mode. Everything is React text; links
+are only rendered for http(s) URLs and open with `rel="noopener noreferrer"`.
+
+The comparison puts the original and tailored sheets side by side from the `xl` breakpoint and stacks
+them below it. "Highlight changes" (a switch, on by default) applies `buildHighlights` from
+`lib/resume-diff.ts`, which turns the active (not reverted) changes, in `order` with ties broken by id,
+into per-pane maps for sections, items, bullets and the summary:
+
+| Change type                                               | Original pane                      | Tailored pane                    |
+| --------------------------------------------------------- | ---------------------------------- | -------------------------------- |
+| `section_reordered`, `item_reordered`, `bullet_reordered` | Moved                              | Moved                            |
+| `skills_reordered`                                        | Moved (item, or the section)       | Moved (item, or the section)     |
+| `item_removed`, `bullet_removed`                          | Left out (struck through, `<del>`) | (not present)                    |
+| `bullet_rephrased`, `summary_rephrased`                   | Rephrased, with "Now: after"       | Rephrased, with "Before: before" |
+
+A target hit by several changes shows every kind in a fixed order (left out, rephrased, moved). A tailored
+bullet with `source: "rephrased"` and no matching change still shows as rephrased with its
+`original_text`. Moved items get a blue left rule, rephrased ones an amber background, left-out ones a
+rose background and a line-through; each also gets a visible text tag ("Moved", "Rephrased", "Left out"),
+so color is never the only cue, and a legend explains the marks. Bullet and item ids are assumed to be
+shared between `original_document` and `document`, since changes reference them by `target_id`.
+
+The change list shows every change (reverted ones too, struck through with a "Reverted" badge) with a
+type icon, the target ("Experience · Backend Intern"), the reason, before and after text, a source badge
+("AI" for `llm`, "Rule-based" for `deterministic`), and Revert or Restore when `revertible`. A 409
+`not_revertible` gets its own message. Revert and restore replace the cached generation with the
+response, which re-renders the comparison.
+
+### Export flow
+
+Exports (`GET document/export/?format=` and `GET generations/{id}/export/?format=`) go through the API
+client's `download()`, so they carry the bearer token and share the 401 refresh-and-retry. They send
+`Accept: <file type>, application/json` so an error answer still parses into an `ApiError`. The blob is
+saved through a temporary object URL and an `<a download>` click, and the URL is revoked a second later
+(`saveDownload` in `lib/browser.ts`). The file name comes from `Content-Disposition`, falling back to a
+slug of the job or name (`exportFileName`). Export is disabled until the generation has a finished
+document; a blocked (quality-failed) generation can still be exported for review.
+
+### Cache invalidation (Phase 4)
+
+Keys live under `["resumes", ...]`: `masterDocument`, `generationList(query)` and `generation(id)`.
+Tailoring stores the returned detail and invalidates every generation list (including the job's
+`job_id` list) and the dashboard; revert and restore store the detail and refresh the lists (their
+summaries can change); accept also refreshes the resumes list, resume details and the dashboard; delete
+removes the detail and refreshes the lists. A finished workflow also refreshes the generation lists.
 
 ## API access
 
@@ -86,7 +198,7 @@ boundary. Errors always become an `ApiError` with `status`, `code`, `message`, a
 (`payload.title` style keys for nested serializers). A failed `fetch` becomes `ApiError` with status 0
 and code `network_error`.
 
-File downloads (resume files, data exports) go through `fetch` because they need the bearer token,
+File downloads (resume files, data exports, Phase 4 PDF/DOCX exports) go through `fetch` because they need the bearer token,
 then are saved with an object URL (`lib/browser.ts`).
 
 ## Auth flow
@@ -125,6 +237,8 @@ Polling:
 - Search runs poll every 2 s until `completed`, `completed_with_errors`, or `failed`; then the job list
   and dashboard are refreshed once.
 - Data exports poll every 3 s while one is pending.
+- Resume generations (Phase 4) poll every 1.5 s while `pending` or `running` and stop at `completed`,
+  `failed`, or `blocked`.
 
 Live workflow updates (Phase 3) are described in the next section.
 
@@ -248,6 +362,15 @@ timing), report-to-text, score and category formatting, settings validation, com
 agent endpoint request shapes (trailing slashes, `events/?after=`, chat body, settings `PUT`, jobs
 `ordering=-match_score` and `min_score`). Shared fixtures are in `tests/unit/agent-fixtures.ts` and
 `tests/unit/fake-timers.ts`.
+
+Phase 4 adds: the tailoring endpoint request shapes (trailing slashes, `format=` on both exports with the
+file `Accept` type, the `job_id`/`status`/`accepted`/`page` list filters, the tailor body with only the
+given options, revert/restore/accept/delete paths, and the 403/409/422 error codes), polling stop rules,
+progress steps, accept and export rules, regenerate input, page-limit parsing, Studio URL helpers, the
+document helpers (plain text, lookups, counts, page geometry), diff highlights (every change type,
+reverted changes, merged kinds, stable order, rephrase fallback, target labels), keyword coverage
+(percentages, ordering, gaps, stuffing), gate ordering and summaries, the "Prepared resumes" report text,
+and the `max_tailored_resumes` range. Fixtures are in `tests/unit/resume-fixtures.ts`.
 
 React components are not unit-tested yet; adding a component test setup (for example Vitest with
 Testing Library) and Playwright end-to-end tests is the natural next step.

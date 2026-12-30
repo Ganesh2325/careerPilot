@@ -21,6 +21,7 @@ import { Skeleton } from "../ui/skeleton";
 import { MatchReportPanel } from "../match/match-report-panel";
 import { MatchSummary } from "../match/score";
 import { JobBadges, JobFacts, SkillChips } from "./job-meta";
+import { JobTailorPanel } from "./job-tailor-panel";
 import { RejectDialog } from "./reject-dialog";
 
 function scoreLabel(score: number): string {
@@ -177,6 +178,9 @@ function Detail({ job }: { job: JobDetail }) {
           >
             <Icon name="refresh" /> Verify now
           </Button>
+          <a href="#tailor" className={buttonClasses("outline")}>
+            <Icon name="resume" /> Tailor resume
+          </a>
           {original ? (
             <a href={original} target="_blank" rel="noopener noreferrer" className={buttonClasses("ghost")}>
               Open original posting <Icon name="external" />
@@ -190,6 +194,7 @@ function Detail({ job }: { job: JobDetail }) {
           </Alert>
         ) : null}
         <MatchReportPanel jobId={job.id} />
+        <JobTailorPanel jobId={job.id} />
         <Card>
           <CardHeader>
             <CardTitle>Job description</CardTitle>

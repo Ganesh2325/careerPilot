@@ -114,8 +114,9 @@ function ResumeCard({ data }: { data: DashboardSummary }) {
         <CardDescription>What CareerPilot found in your resumes.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <dl className="grid grid-cols-2 gap-4">
+        <dl className="grid grid-cols-3 gap-4">
           <Stat label="Resumes" value={data.resumes.count} />
+          <Stat label="Tailored resumes" value={data.resumes.tailored ?? 0} />
           <Stat label="Latest analysis">
             {status ? (
               <Badge tone={extractionTone(status)}>{EXTRACTION_STATUS_LABELS[status]}</Badge>
@@ -133,6 +134,11 @@ function ResumeCard({ data }: { data: DashboardSummary }) {
           <Link href="/resumes" className={buttonClasses("outline", "sm")}>
             Open Resume Studio
           </Link>
+          {(data.resumes.tailored ?? 0) > 0 ? (
+            <Link href="/resumes?tab=tailored" className={buttonClasses("outline", "sm")}>
+              Tailored resumes
+            </Link>
+          ) : null}
           {facts.unverified > 0 ? (
             <Link href="/profile/review" className={buttonClasses("primary", "sm")}>
               Review {facts.unverified} items

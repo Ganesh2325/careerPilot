@@ -47,6 +47,9 @@ const PATHS: Record<NavIcon | ExtraIcon, string> = {
   stop: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9 9h6v6H9V9Z",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v4l3 2",
   minus: "M6 12h12",
+  move: "M12 3v18m0-18-4 4m4-4 4 4m-4 14-4-4m4 4 4-4",
+  edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
+  undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
 };
 
 type ExtraIcon =
@@ -78,7 +81,10 @@ type ExtraIcon =
   | "send"
   | "stop"
   | "clock"
-  | "minus";
+  | "minus"
+  | "move"
+  | "edit"
+  | "undo";
 
 export type IconName = NavIcon | ExtraIcon;
 

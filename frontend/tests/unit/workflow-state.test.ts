@@ -176,10 +176,11 @@ describe("workflow derivation helpers", () => {
       progress: { completed: 0, total: 2 },
     });
     assert.deepEqual(deriveProgress(byTasks), { completed: 1, total: 2 });
-    const byStages = workflow({ progress: { completed: 0, total: 8 } });
+    // Nine stages since Phase 4 added customizing_resumes.
+    const byStages = workflow({ progress: { completed: 0, total: 9 } });
     assert.deepEqual(
       deriveProgress(byStages),
-      { completed: 3, total: 8 },
+      { completed: 3, total: 9 },
       "2 completed + later_phases skipped",
     );
     const other = workflow({ progress: { completed: 4, total: 11 } });

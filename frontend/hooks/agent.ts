@@ -33,10 +33,11 @@ function invalidateWorkflowSummaries(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
 }
 
-/** A workflow finished: new jobs, match scores, usage and a closing message may exist now. */
+/** A workflow finished: new jobs, match scores, tailored resumes, usage and a closing message may exist now. */
 function invalidateAfterWorkflow(qc: QueryClient): void {
   invalidateWorkflowSummaries(qc);
   void qc.invalidateQueries({ queryKey: queryKeys.jobs });
+  void qc.invalidateQueries({ queryKey: queryKeys.generationLists });
   void qc.invalidateQueries({ queryKey: [...queryKeys.agent, "usage"] });
   void qc.invalidateQueries({ queryKey: queryKeys.conversations });
 }

@@ -6,9 +6,10 @@ import * as profile from "@/lib/api/profile";
 import { queryKeys } from "@/lib/query-keys";
 import type { FactType } from "@/lib/types";
 
-/** Facts feed the dashboard counts and the profile version; refresh all three together. */
+/** Facts feed the dashboard counts, the profile version and the master resume; refresh them together. */
 export function invalidateFactData(qc: QueryClient): Promise<void> {
   return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.masterDocument }),
     qc.invalidateQueries({ queryKey: queryKeys.facts }),
     qc.invalidateQueries({ queryKey: queryKeys.profileVersions }),
     qc.invalidateQueries({ queryKey: queryKeys.profile, exact: true }),
@@ -27,6 +28,8 @@ export function useUpdateProfile() {
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.profile, data);
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      // Contact details and the page limit are part of the master resume.
+      void qc.invalidateQueries({ queryKey: queryKeys.masterDocument });
     },
   });
 }
@@ -38,6 +41,8 @@ export function useSaveOnboarding() {
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.profile, data);
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      // Contact details and the page limit are part of the master resume.
+      void qc.invalidateQueries({ queryKey: queryKeys.masterDocument });
     },
   });
 }

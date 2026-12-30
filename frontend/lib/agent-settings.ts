@@ -1,4 +1,4 @@
-// Orchestrator settings form <-> AgentSettings. Ranges mirror the Phase 3 contract; the server
+// Orchestrator settings form <-> AgentSettings. Ranges mirror the Phase 3/4 contract; the server
 // stays the source of truth and its field errors are shown next to the same fields.
 import { CURRENT_PHASE } from "./agent-format.ts";
 import type { AgentDefinition, AgentSettings, JobSource } from "./types.ts";
@@ -8,6 +8,7 @@ export const SETTINGS_LIMITS = {
   max_jobs_per_run: { min: 1, max: 200 },
   min_match_score: { min: 0, max: 100 },
   max_shortlist: { min: 1, max: 50 },
+  max_tailored_resumes: { min: 0, max: 10 },
   concurrency: { min: 1, max: 8 },
   daily_token_budget: { min: 0, max: Number.MAX_SAFE_INTEGER },
 } as const;
@@ -18,6 +19,7 @@ export const NUMERIC_SETTING_LABELS: Record<NumericSettingKey, string> = {
   max_jobs_per_run: "Jobs fetched per run",
   min_match_score: "Minimum match score",
   max_shortlist: "Shortlist size",
+  max_tailored_resumes: "Tailored resumes per run",
   concurrency: "Parallel tasks",
   daily_token_budget: "Daily token budget",
 };
@@ -30,6 +32,7 @@ export interface AgentSettingsForm {
   max_jobs_per_run: string;
   min_match_score: string;
   max_shortlist: string;
+  max_tailored_resumes: string;
   concurrency: string;
   daily_token_budget: string;
 }
@@ -42,12 +45,13 @@ export function settingsToForm(settings: AgentSettings): AgentSettingsForm {
     max_jobs_per_run: String(settings.max_jobs_per_run),
     min_match_score: String(settings.min_match_score),
     max_shortlist: String(settings.max_shortlist),
+    max_tailored_resumes: String(settings.max_tailored_resumes),
     concurrency: String(settings.concurrency),
     daily_token_budget: String(settings.daily_token_budget),
   };
 }
 
-/** Phase 3 agents the server reports as enabled-capable can be switched; others are display-only. */
+/** Agents up to the current phase that the server reports as enabled-capable can be switched; others are display-only. */
 export function isAgentToggleable(agent: Pick<AgentDefinition, "phase" | "enabled">): boolean {
   return agent.enabled && agent.phase <= CURRENT_PHASE;
 }
@@ -103,6 +107,7 @@ export function validateAgentSettings(
       max_jobs_per_run: Number(form.max_jobs_per_run),
       min_match_score: Number(form.min_match_score),
       max_shortlist: Number(form.max_shortlist),
+      max_tailored_resumes: Number(form.max_tailored_resumes),
       concurrency: Number(form.concurrency),
       daily_token_budget: Number(form.daily_token_budget),
     },

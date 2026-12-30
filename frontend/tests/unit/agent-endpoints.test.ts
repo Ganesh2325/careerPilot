@@ -146,6 +146,7 @@ describe("agent endpoints", () => {
       max_jobs_per_run: 50,
       min_match_score: 60,
       max_shortlist: 10,
+      max_tailored_resumes: 3,
       llm_explanations_enabled: false,
       daily_token_budget: 100000,
       concurrency: 2,

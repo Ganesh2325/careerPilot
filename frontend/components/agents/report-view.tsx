@@ -6,13 +6,16 @@ import { useState, type ReactNode } from "react";
 import { costSummary } from "@/lib/agent-format";
 import { saveDownload } from "@/lib/browser";
 import { formatDateTime, freshnessBadge, humanize, relativeDay, WORK_MODE_LABELS } from "@/lib/format";
+import { pageCountLabel } from "@/lib/generation";
 import { confidenceLabel, formatScore, narrativeSourceLabel } from "@/lib/match";
 import { reportFileName, reportToText } from "@/lib/report-text";
 import { safeExternalUrl } from "@/lib/urls";
-import type { ReportTopMatch, WorkflowDetail, WorkflowReport } from "@/lib/types";
+import type { ReportDocument, ReportTopMatch, WorkflowDetail, WorkflowReport } from "@/lib/types";
 
 import { ExternalLink } from "../common/external-link";
 import { CategoryBadge, ScoreBar, ScoreRing } from "../match/score";
+import { DecisionBadge, QualityBadge } from "../resumes/generation-badges";
+import { GAPS_NOTICE } from "../resumes/keyword-coverage-panel";
 import { ExplanationBlock, ReasonLists, SkillList } from "../match/match-report-panel";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -117,6 +120,58 @@ function TopMatchCard({ match, rank }: { match: ReportTopMatch; rank: number }) 
           Job details
         </Link>
         {apply ? <ExternalLink href={apply}>Original posting</ExternalLink> : null}
+      </div>
+    </article>
+  );
+}
+
+function PreparedResume({ doc }: { doc: ReportDocument }) {
+  return (
+    <article
+      aria-labelledby={`doc-${doc.generation_id}`}
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 shadow-xs"
+    >
+      <div className="grid gap-1">
+        <h4 id={`doc-${doc.generation_id}`} className="text-base font-semibold tracking-tight">
+          <Link href={`/jobs/${encodeURIComponent(doc.job_id)}`} className="hover:underline">
+            {doc.title}
+          </Link>
+        </h4>
+        <p className="text-sm text-foreground/90">{doc.company_name}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <DecisionBadge decision={doc.decision} />
+        <QualityBadge passed={doc.quality_passed} />
+        <Badge>{pageCountLabel(doc.page_count)}</Badge>
+        <Badge>
+          {doc.changes_count} change{doc.changes_count === 1 ? "" : "s"}
+        </Badge>
+      </div>
+      {doc.gaps.length ? (
+        <div className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">{GAPS_NOTICE}</p>
+          <ul
+            className="flex flex-wrap gap-1.5"
+            aria-label={`Skills for ${doc.title} not in your verified profile`}
+          >
+            {doc.gaps.map((gap) => (
+              <li
+                key={gap}
+                className="rounded-full border border-dashed border-warning/50 bg-warning-soft px-2 py-0.5 text-xs"
+              >
+                {gap}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="border-t border-border pt-3">
+        <Link
+          href={`/resumes/tailor/${encodeURIComponent(doc.generation_id)}`}
+          className={buttonClasses("outline", "sm")}
+        >
+          Review resume
+        </Link>
       </div>
     </article>
   );
@@ -268,6 +323,21 @@ export function ReportView({ workflow, report }: { workflow: WorkflowDetail; rep
           </ol>
         )}
       </Section>
+
+      {report.documents?.length ? (
+        <Section
+          title="Prepared resumes"
+          description="Prepared from your verified profile for the top matches. Review each one before using it."
+        >
+          <ul className="grid gap-3 md:grid-cols-2">
+            {report.documents.map((doc) => (
+              <li key={doc.generation_id}>
+                <PreparedResume doc={doc} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {report.other_evaluated.length ? (
         <Section title="Other evaluated jobs">

@@ -11,7 +11,7 @@ import type {
 } from "./types.ts";
 
 /** The phase this frontend implements. Agents with a later phase are shown but not usable. */
-export const CURRENT_PHASE = 3;
+export const CURRENT_PHASE = 4;
 
 export const WORKFLOW_STATUS_LABELS: Record<WorkflowStatus, string> = {
   planning: "Planning",
@@ -97,7 +97,7 @@ export function agentStatusTone(status: AgentRuntimeStatus): Tone {
   return "neutral";
 }
 
-/** The stage that stands for Phase 4+ work; always skipped in Phase 3. */
+/** The stage that stands for work of later phases; always skipped. */
 export const LATER_PHASES_STAGE = "later_phases";
 
 /** Earliest phase among the skipped outcomes, else the next phase. Used for "Phase N" badges. */

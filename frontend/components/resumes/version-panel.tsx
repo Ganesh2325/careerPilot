@@ -11,6 +11,7 @@ import { saveDownload } from "@/lib/browser";
 import { cn } from "@/lib/cn";
 import { FACT_STATUS_LABELS, FACT_TYPE_LABELS, factSummary, sourceSpanLabel } from "@/lib/facts";
 import { formatBytes, formatDateTime, humanize, isExtractionTerminal } from "@/lib/format";
+import { isTailoredVersion, isVersionAnalyzing } from "@/lib/generation";
 import { queryKeys } from "@/lib/query-keys";
 import type { ExtractionStatus, Fact, SourceSpan } from "@/lib/types";
 
@@ -117,7 +118,8 @@ export function VersionPanel({ versionId }: { versionId: string }) {
   if (version.isPending) return <Skeleton className="h-96" />;
   if (version.isError) return <ErrorState error={version.error} onRetry={() => version.refetch()} />;
   const v = version.data;
-  const busy = !isExtractionTerminal(v.extraction_status);
+  const tailored = isTailoredVersion(v);
+  const busy = isVersionAnalyzing(v);
 
   return (
     <Card>
@@ -133,36 +135,44 @@ export function VersionPanel({ versionId }: { versionId: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ExtractionBadge status={v.extraction_status} />
+          {tailored ? <Badge tone="info">Tailored</Badge> : <ExtractionBadge status={v.extraction_status} />}
           <Button variant="outline" size="sm" onClick={download} loading={downloading}>
             Download
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            loading={reextract.isPending}
-            onClick={() => reextract.mutate(versionId)}
-          >
-            Analyze again
-          </Button>
+          {tailored ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              loading={reextract.isPending}
+              onClick={() => reextract.mutate(versionId)}
+            >
+              Analyze again
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="grid gap-4">
         <MutationError error={downloadError} title="Download failed" />
         <MutationError error={reextract.error} title="Could not start the analysis" />
+        {tailored ? (
+          <p className="text-sm text-muted-foreground">
+            A tailored resume saved from a job-specific generation. It is built from your verified profile, so
+            it is not analyzed again for profile items.
+          </p>
+        ) : null}
         {busy ? (
           <Alert tone="info" live="polite" title="Analyzing your resume">
             This usually takes a few seconds. The page updates when it is done.
           </Alert>
         ) : null}
-        {v.extraction_status === "failed" ? (
+        {!tailored && v.extraction_status === "failed" ? (
           <Alert tone="danger" live="assertive" title="Analysis failed">
             {v.extraction_error_code ? `Reason: ${humanize(v.extraction_error_code)}. ` : ""}
             Try “Analyze again”, or upload a different file (a text-based PDF or DOCX works best).
           </Alert>
         ) : null}
-        {v.extraction_warnings.length ? (
+        {!tailored && v.extraction_warnings.length ? (
           <Alert tone="warning" title="Things to check">
             <ul className="list-disc pl-5">
               {v.extraction_warnings.map((w, i) => (
@@ -171,7 +181,7 @@ export function VersionPanel({ versionId }: { versionId: string }) {
             </ul>
           </Alert>
         ) : null}
-        {v.extraction_status === "completed" ? (
+        {!tailored && v.extraction_status === "completed" ? (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
             <div className="grid gap-2">
               <h3 className="text-sm font-semibold">Extracted text</h3>

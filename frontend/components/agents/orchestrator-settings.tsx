@@ -39,6 +39,8 @@ const HINTS: Record<NumericSettingKey, string> = {
   max_jobs_per_run: "How many jobs the search agents may fetch in one workflow (1–200).",
   min_match_score: "Jobs scoring below this are not shortlisted (0–100).",
   max_shortlist: "The most jobs a report shortlists (1–50).",
+  max_tailored_resumes:
+    "Resumes tailored for the top shortlisted jobs in one workflow (0–10). 0 turns off resume tailoring.",
   concurrency: "How many agent tasks may run at the same time (1–8).",
   daily_token_budget: "AI tokens allowed per day across all workflows. 0 or more.",
 };
@@ -47,6 +49,7 @@ const NUMERIC_ORDER: NumericSettingKey[] = [
   "max_jobs_per_run",
   "min_match_score",
   "max_shortlist",
+  "max_tailored_resumes",
   "concurrency",
   "daily_token_budget",
 ];

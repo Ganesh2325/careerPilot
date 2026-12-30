@@ -1,6 +1,7 @@
 // Plain-text rendering of a workflow report for "Copy report as text". Only values from the
 // report are used; sections with no data are left out.
 import { costSummary, WORKFLOW_STATUS_LABELS } from "./agent-format.ts";
+import { decisionLabel, pageCountLabel, qualityLabel } from "./generation.ts";
 import {
   categoryLabel,
   confidenceLabel,
@@ -91,6 +92,17 @@ export function reportToText(
           : []),
         ...(m.apply_url ? [`   Apply: ${m.apply_url}`] : []),
         `   Details: ${absolute(`/jobs/${encodeURIComponent(m.job_id)}`, origin)}`,
+      ]),
+    ),
+  );
+
+  out.push(
+    ...section(
+      "Prepared resumes",
+      (report.documents ?? []).flatMap((d) => [
+        `- ${d.title} at ${d.company_name}: ${decisionLabel(d.decision)} · ${qualityLabel(d.quality_passed).label} · ${pageCountLabel(d.page_count)} · ${d.changes_count} change${d.changes_count === 1 ? "" : "s"}`,
+        ...(d.gaps.length ? [`  Not in your verified profile (not added): ${d.gaps.join(", ")}`] : []),
+        `  Review: ${absolute(`/resumes/tailor/${encodeURIComponent(d.generation_id)}`, origin)}`,
       ]),
     ),
   );

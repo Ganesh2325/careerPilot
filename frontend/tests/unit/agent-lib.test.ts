@@ -176,8 +176,8 @@ describe("agent formatting", () => {
 
   it("finds the phase for skipped later stages", () => {
     assert.equal(laterPhase([{ available_in_phase: 5 }, { available_in_phase: 4 }]), 4);
-    assert.equal(laterPhase([]), 4);
-    assert.equal(laterPhase(null), 4);
+    assert.equal(laterPhase([]), 5, "defaults to the phase after the current one (4)");
+    assert.equal(laterPhase(null), 5);
   });
 });
 
@@ -188,6 +188,7 @@ describe("agent settings form", () => {
     max_jobs_per_run: 50,
     min_match_score: 60,
     max_shortlist: 10,
+    max_tailored_resumes: 3,
     llm_explanations_enabled: true,
     daily_token_budget: 200_000,
     concurrency: 4,
@@ -243,10 +244,11 @@ describe("agent settings form", () => {
     assert.deepEqual(result.value?.enabled_sources, ["mock"]);
   });
 
-  it("only lets enabled Phase 3 agents be switched", () => {
+  it("only lets enabled agents up to Phase 4 be switched", () => {
     assert.equal(isAgentToggleable({ phase: 3, enabled: true }), true);
-    assert.equal(isAgentToggleable({ phase: 4, enabled: true }), false);
-    assert.equal(isAgentToggleable({ phase: 3, enabled: false }), false);
+    assert.equal(isAgentToggleable({ phase: 4, enabled: true }), true, "resume_tailoring is phase 4");
+    assert.equal(isAgentToggleable({ phase: 5, enabled: true }), false);
+    assert.equal(isAgentToggleable({ phase: 4, enabled: false }), false);
     assert.deepEqual(toggleName(["a", "b"], "a", false), ["b"]);
     assert.deepEqual(toggleName(["b"], "a", true), ["b", "a"]);
     assert.deepEqual(toggleName(["a"], "a", true), ["a"]);
