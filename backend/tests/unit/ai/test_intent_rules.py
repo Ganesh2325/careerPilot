@@ -30,7 +30,8 @@ def test_product_spec_example_1() -> None:
     assert intent.freshness_days is None
     assert intent.preferred_skills == ["Java", "Spring Boot", "Python", "Django", "React", "Next.js", "PostgreSQL"]
     assert intent.required_skills == []
-    assert intent.outcomes == ["discover", "match", "prepare_applications"]
+    # "prepare the most suitable resume" asks for tailoring (Phase 4); applications stay Phase 5.
+    assert intent.outcomes == ["discover", "match", "tailor_resumes", "prepare_applications"]
     assert intent.skip_applied is False
     assert "Prioritize product-based companies" in intent.notes
     assert "Prioritize startups" in intent.notes
@@ -130,3 +131,27 @@ def test_experience_company_and_skill_rules() -> None:
 
 def test_rules_are_deterministic() -> None:
     assert parse_intent(EXAMPLE_1) == parse_intent(EXAMPLE_1)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Find Java jobs in Pune and tailor my resume for each one",
+        "Find Python Developer jobs and customize my resume",
+        "Find SDE jobs in Bengaluru and optimise my CV for them",
+        "Find Backend Developer jobs and prepare the most suitable resume",
+    ],
+)
+def test_tailoring_requests_are_detected(message: str) -> None:
+    assert "tailor_resumes" in parse_intent(message).outcomes
+
+
+def test_applications_imply_tailoring_and_plain_search_does_not() -> None:
+    assert parse_intent("Find Backend Developer jobs and prepare applications").outcomes == [
+        "discover",
+        "match",
+        "tailor_resumes",
+        "prepare_applications",
+    ]
+    assert parse_intent("Find Backend Developer jobs in Pune").outcomes == ["discover", "match"]
+    assert "prepare_applications" not in parse_intent("Find Java jobs and tailor my resume").outcomes

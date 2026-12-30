@@ -55,7 +55,7 @@ def collect_user_data(user: User) -> dict[str, Any]:
     )
     from apps.preferences.models import CareerSearchProfile, CompanyPreference, UserAutomationPermission
     from apps.profiles.models import CandidateProfile, ProfileVersion, VerifiedProfessionalFact
-    from apps.resumes.models import Resume, ResumeVersion
+    from apps.resumes.models import Resume, ResumeChange, ResumeGeneration, ResumeVersion
 
     return {
         "exported_at": timezone.now(),
@@ -66,6 +66,8 @@ def collect_user_data(user: User) -> dict[str, Any]:
         "profile_versions": _rows(ProfileVersion.objects.filter(owner=user), exclude=("owner",)),
         "resumes": _rows(Resume.objects.filter(owner=user), exclude=("owner",)),
         "resume_versions": _rows(ResumeVersion.objects.filter(owner=user), exclude=("owner",)),
+        "resume_generations": _rows(ResumeGeneration.objects.filter(owner=user), exclude=("owner",)),
+        "resume_changes": _rows(ResumeChange.objects.filter(owner=user), exclude=("owner",)),
         "search_profiles": _rows(CareerSearchProfile.objects.filter(owner=user), exclude=("owner",)),
         "company_preferences": _rows(CompanyPreference.objects.filter(owner=user), exclude=("owner",)),
         "automation_permissions": _rows(UserAutomationPermission.objects.filter(owner=user), exclude=("owner",)),

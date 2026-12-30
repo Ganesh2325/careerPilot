@@ -11,7 +11,15 @@ from typing import Any
 
 from .validate import ValidationFailed, check_schema, ensure_valid
 
-OUTCOMES = ("discover", "match", "prepare_applications", "find_contacts", "draft_outreach", "interview_prep")
+OUTCOMES = (
+    "discover",
+    "match",
+    "tailor_resumes",
+    "prepare_applications",
+    "find_contacts",
+    "draft_outreach",
+    "interview_prep",
+)
 WORK_MODES = ("remote", "hybrid", "onsite")
 EXPERIENCE_LEVELS = ("fresher", "early_career", "mid_level", "senior")
 
@@ -90,8 +98,32 @@ REPORT_NARRATIVE_SCHEMA: dict[str, Any] = {
     "required": ["headline", "overview", "recommendations"],
 }
 
+# Phase 4: rephrased resume bullets. Only bullet ids and new text; code validates every rewrite.
+RESUME_REWRITES_SCHEMA: dict[str, Any] = {
+    "title": "ResumeRewrites",
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "rewrites": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "bullet_id": {"type": "string", "maxLength": 80},
+                    "text": {"type": "string", "maxLength": 300},
+                },
+                "required": ["bullet_id", "text"],
+            },
+        }
+    },
+    "required": ["rewrites"],
+}
+
 SCHEMAS: dict[str, dict[str, Any]] = {
-    s["title"]: s for s in (SEARCH_INTENT_SCHEMA, MATCH_EXPLANATION_SCHEMA, REPORT_NARRATIVE_SCHEMA)
+    s["title"]: s
+    for s in (SEARCH_INTENT_SCHEMA, MATCH_EXPLANATION_SCHEMA, REPORT_NARRATIVE_SCHEMA, RESUME_REWRITES_SCHEMA)
 }
 for _schema in SCHEMAS.values():
     check_schema(_schema)
@@ -149,8 +181,12 @@ class SearchIntent:
         return intent.normalized()
 
     def normalized(self) -> SearchIntent:
-        """Trim and de-duplicate lists; ``discover`` and ``match`` are always part of a search."""
-        outcomes = [o for o in OUTCOMES if o in {*self.outcomes, "discover", "match"}]
+        """Trim and de-duplicate lists; ``discover`` and ``match`` are always part of a search, and preparing
+        applications includes tailoring resumes for them."""
+        wanted = {*self.outcomes, "discover", "match"}
+        if "prepare_applications" in wanted:
+            wanted.add("tailor_resumes")
+        outcomes = [o for o in OUTCOMES if o in wanted]
         return SearchIntent(
             roles=_dedupe(self.roles),
             alternative_roles=[

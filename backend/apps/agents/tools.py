@@ -31,8 +31,10 @@ PERMISSIONS: dict[str, str] = {
     "jobs.mark_duplicates": "Read and summarize duplicate records for listings",
     "matches.write": "Store fit estimates (JobMatch rows)",
     "llm.generate": "Call the configured LLM provider and spend from the daily token budget",
+    "documents.write_draft": "Create or reuse a draft tailored resume from verified facts (never submitted or sent)",
+    "documents.read": "Read the user's draft documents and re-run their quality gates",
 }
-# Everything a Phase 3 search workflow may do. Later phases add scopes; none adds submit or send.
+# Everything a search workflow may do (Phase 3 plus Phase 4 drafts). No scope adds submit, send, or approve.
 PHASE3_SCOPE = frozenset(PERMISSIONS)
 
 
@@ -349,6 +351,50 @@ def write_match(
         },
     )
     return str(match.pk)
+
+
+# Documents (Phase 4) ---------------------------------------------------------------------------
+
+
+@tool("documents.write_draft", requires={"documents.write_draft", "profile.read_verified", "jobs.read"})
+def tailor_resume(box: ToolBox, *, job_id: str, llm_records: list[Any] | None = None) -> dict[str, Any]:
+    """Tailor the master resume to one job (or reuse an identical earlier draft). Stores a draft only."""
+    from apps.resumes import generation as service
+
+    workflow = box.workflow
+    generation, created = service.request_tailoring(
+        box.user,
+        job_id=job_id,
+        workflow=workflow,
+        search_profile=getattr(workflow, "search_profile", None),
+        inline=True,
+        toolbox=box,
+        llm_records=llm_records,
+    )
+    coverage = generation.keyword_coverage or {}
+    job = generation.job
+    return {
+        "job_id": str(job.pk) if job else job_id,
+        "title": job.title if job else "",
+        "company_name": job.company_name if job else "",
+        "generation_id": str(generation.pk),
+        "status": generation.status,
+        "decision": generation.decision or None,
+        "quality_passed": bool((generation.quality or {}).get("passed")) if generation.quality else None,
+        "page_count": (generation.layout or {}).get("page_count"),
+        "changes_count": generation.changes.filter(reverted=False).count(),
+        "gaps": list(coverage.get("gaps") or []),
+        "reused": not created,
+        "error": generation.error,
+    }
+
+
+@tool("documents.read", requires={"documents.read", "profile.read_verified"})
+def review_documents(box: ToolBox, *, generation_ids: list[str]) -> list[dict[str, Any]]:
+    """Fresh gate results and unverified fact ids for the user's draft resumes."""
+    from apps.resumes import generation as service
+
+    return service.review(box.user, generation_ids)
 
 
 # LLM -------------------------------------------------------------------------------------------

@@ -18,3 +18,11 @@ def purge_deleted_resumes() -> int:
 @shared_task
 def recover_stuck_extractions() -> int:
     return services.recover_stuck_extractions()
+
+
+# Routed to the "agents" queue by name (config/settings/base.py CELERY_TASK_ROUTES).
+@shared_task(acks_late=True, soft_time_limit=120, time_limit=150)
+def run_resume_generation(generation_id: str) -> None:
+    from .generation import run_generation
+
+    run_generation(generation_id)

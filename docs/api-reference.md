@@ -69,12 +69,85 @@ Fact types and their payloads:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `` (root) | List resumes with their latest version. |
+| GET | `` (root) | List resumes with their latest version. Each resume has `kind` (`uploaded`, or `tailored` for accepted tailored versions of one job) and `job_id` (the job a tailored resume belongs to, else `null`). |
 | POST | `upload/` | Multipart `file` (PDF, DOCX, TXT, max 5 MB), optional `resume_id` to add a version. `201` when stored, `200` with `duplicate: true` when the same bytes were uploaded before. Errors: `422` with a file code (`type_mismatch`, `macro_enabled`, `malware_detected`, ...), `403 consent_required`, `413`, `503 scan_unavailable`. |
-| GET, PATCH, DELETE | `{id}/` | Resume with all versions; rename or set as master; delete (`?permanent=true` removes files now, otherwise after 30 days). |
+| GET, PATCH, DELETE | `{id}/` | Resume with all versions; rename or set as master; delete (`?permanent=true` removes files now, otherwise after 30 days). A tailored resume cannot be the master (`409 cannot_be_master`) and does not accept uploads (`409 tailored_resume`). |
 | GET | `versions/{id}/` | Version detail including extracted text and the structured extraction result. |
-| POST | `versions/{id}/extract/` | Run extraction again. |
-| GET | `versions/{id}/file/` | Download the original file (attachment). |
+| POST | `versions/{id}/extract/` | Run extraction again. `409 not_extractable` for tailored versions. |
+| GET | `versions/{id}/file/` | Download the stored file (attachment): the original upload, or the rendered PDF of a tailored version. |
+
+### Resume tailoring (Phase 4)
+
+All endpoints are under `/api/v1/resumes/`, need authentication, and are owner-scoped (another user's ids return `404`). How documents are built and checked is described in [resume-processing.md](resume-processing.md).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `document/` | The master document built from verified facts: `{"document": ResumeDocument, "layout": Layout, "profile_version": int, "verified_facts": int}`. `422 no_verified_facts` when nothing is verified. |
+| GET | `document/export/?format=pdf\|docx` | The master document as an attachment (`application/pdf` or `application/vnd.openxmlformats-officedocument.wordprocessingml.document`), file name `<Name>-resume.pdf` / `.docx`. `format` defaults to `pdf`; other values give `400`. |
+| POST | `tailor/` | Body `{"job_id": uuid, "page_limit"?: 1-4, "page_size"?: "A4"\|"LETTER", "force"?: bool}`. `202` GenerationDetail (already `completed` when Celery runs eagerly, otherwise `pending` until the worker on queue `agents` finishes). `200` with the existing generation when a `completed` one has the same job, profile version, and options and `force` is not true. Errors: `403 email_not_verified`, `404` job, `422 no_verified_facts`. Throttle scope `resume_tailor` (60/hour). |
+| GET | `generations/?job_id=&status=&accepted=` | Paginated GenerationSummary, newest first. `status` is one of `pending, running, completed, failed, blocked`; `accepted` is `true` or `false`. |
+| GET, DELETE | `generations/{id}/` | GenerationDetail; delete (`204`). Deleting never removes a saved tailored version. |
+| POST | `generations/{id}/changes/{change_id}/revert/` | Turn one change off: the document is rebuilt from the master plus the remaining changes, then keywords, gates, and layout are recomputed. Returns GenerationDetail. `409 not_revertible`, `409 not_completed`. Reverting a change after acceptance clears `accepted_at` (the saved version is kept). |
+| POST | `generations/{id}/changes/{change_id}/restore/` | Turn a reverted change back on. Same response and errors. |
+| POST | `generations/{id}/accept/` | Re-run the gates against the current verified facts, then save the rendered PDF as a new `ResumeVersion` (`kind: tailored`) under the job's tailored resume ("{company} – {title}"; later accepts add versions to it). Returns GenerationDetail with `saved_version_id`. Idempotent. `409 quality_blocked` when a blocking gate fails (`details.gates` lists them), `409 not_completed` while pending, running, or failed. |
+| GET | `generations/{id}/export/?format=pdf\|docx` | The tailored document as an attachment. |
+
+Tailor, accept, revert, restore, and export requests are written to the audit log.
+
+**ResumeDocument:**
+
+```json
+{
+  "page_size": "A4|LETTER",
+  "contact": {"name": "str|null", "email": "str|null", "phone": "str|null", "location": "str|null", "links": [{"kind": "github", "url": "https://..."}]},
+  "summary": {"text": "...", "fact_ids": ["uuid"], "source": "original|rephrased"},
+  "sections": [{
+    "key": "skills|experience|internships|projects|education|certifications|achievements",
+    "title": "Skills",
+    "items": [{
+      "id": "fact uuid, or skills:<category>", "fact_id": "uuid|null", "heading": "Backend Intern",
+      "subheading": "Example Corp, Pune|null", "meta": "Jan 2026 – Jun 2026|null", "url": "https://...|null",
+      "bullets": [{"id": "<fact_id>:b0", "text": "...", "fact_id": "uuid", "source": "original|rephrased", "original_text": "str|null"}],
+      "tags": ["Java"]
+    }]
+  }]
+}
+```
+
+`summary` is `null` without a verified summary. The skills section has one item per category (`heading` is the label such as "Languages", `tags` the skill names, no bullets, `fact_id` null). A bullet id is `<fact_id>:b<index>`, where `index` is the bullet's position in the verified fact, so ids stay stable when bullets move. `original_text` is set only on rephrased bullets.
+
+**Layout:** `{"page_count": int, "page_limit": int, "font_size_pt": number, "margin_in": number, "fits": bool}`. Body text is never below 10 pt and margins never below 0.5 in.
+
+**Change:** `{"id", "order": int, "type": "section_reordered|item_reordered|item_removed|bullet_removed|bullet_reordered|bullet_rephrased|skills_reordered|summary_rephrased", "section": str|null, "target_id": str|null, "before": str|null, "after": str|null, "reason": str, "fact_ids": [uuid], "source": "llm|deterministic", "reverted": bool, "revertible": bool}`. `before`/`after` are human-readable: comma-separated skills, newline-separated bullets or project names, `" > "`-separated section titles, or the bullet text. `summary_rephrased` is reserved; Phase 4 never rewrites the summary.
+
+**KeywordCoverage:** `{"keywords": [{"keyword", "importance": "required|preferred", "in_profile": bool, "in_original": bool, "in_tailored": bool}], "required_coverage": {"original": 0-1, "tailored": 0-1}, "preferred_coverage": {"original", "tailored"}, "gaps": [str], "stuffing": {"max_repeats": int, "passed": bool}}`. Coverage is `1.0` when the job names no keywords of that importance. `gaps` are job keywords that are not in the verified profile; they are never added to a document.
+
+**Quality:** `{"passed": bool, "gates": [{"key", "label", "passed": bool, "severity": "block|warn|info", "findings": [str]}]}` with the nine gates `factual_accuracy`, `skills_authenticity`, `experience_consistency`, `date_consistency`, `keyword_relevance`, `grammar`, `ats_readability`, `page_count`, `professional_formatting`. `passed` is false when any `block` gate failed.
+
+**GenerationDetail:**
+
+```json
+{
+  "id": "uuid", "status": "pending|running|completed|failed|blocked",
+  "job": {"id": "uuid", "title": "...", "company_name": "..."},
+  "profile_version": 12, "options": {"page_limit": 1, "page_size": "A4"},
+  "decision": "reuse_original|tailored|null", "decision_reason": "...",
+  "document": "ResumeDocument|null", "original_document": "ResumeDocument|null",
+  "changes": ["Change"], "keyword_coverage": "KeywordCoverage|null", "quality": "Quality|null",
+  "layout": "Layout|null", "original_layout": "Layout|null",
+  "provider": {"name": "mock", "model": "mock-deterministic-v1", "is_mock": true},
+  "rephrasing_source": "llm|none", "accepted_at": "ISO 8601|null", "saved_version_id": "uuid|null",
+  "workflow_id": "uuid|null", "error": {"code": "...", "message": "..."},
+  "created_at": "ISO 8601", "completed_at": "ISO 8601|null"
+}
+```
+
+- `status: blocked` means the document was computed but a blocking gate failed; it cannot be accepted until the cause is fixed (for example by reverting a change or verifying a fact) and a revert or restore recomputes it.
+- `job` is `null` when the job was deleted. `error` is `null` unless `status` is `failed`.
+- `rephrasing_source` is `llm` only when a real model's rewrite passed the validator and was applied. With the mock provider it is always `none`.
+- `page_limit` defaults to the profile's `resume_page_limit`, else 1 for `fresher`, `early_career`, or an unset experience level and 2 otherwise. `page_size` defaults to `RESUME_DEFAULT_PAGE_SIZE` (A4).
+
+**GenerationSummary:** `{"id", "status", "job", "decision", "quality_passed": bool|null, "page_count": int|null, "changes_count": int (changes not reverted), "accepted_at", "created_at"}`.
 
 ## Jobs: `/api/v1/jobs/`
 
@@ -164,8 +237,8 @@ All endpoints need authentication and are owner-scoped: another user's ids retur
 | GET | `workflows/{id}/events/?after=<int>` | `{"events": [Event], "next_after": int, "workflow_status": str}`, at most 200 events after `after` (default 0). Polling fallback for the stream. |
 | GET | `workflows/{id}/stream/` | `text/event-stream`. Frames `id: <sequence>\nevent: <type>\ndata: <json Event>\n\n`, starting with `retry: 3000`. Resumes after the `Last-Event-ID` header or `?after=`. Heartbeat comment (`: heartbeat`) every 15 s. Closes when the workflow is terminal and every event was sent. Under WSGI one response lasts at most 55 s (`AGENT_SSE_WSGI_MAX_SECONDS`); reconnect with `Last-Event-ID`. Needs the `Authorization: Bearer` header, so use `fetch` streaming rather than `EventSource`. |
 | GET | `activity/` | `{"workflows_running": int, "agents": [{"name", "title", "kind", "status": "idle\|running\|waiting\|failed", "current_task": Task\|null, "last_completed_at", "success_rate_7d": float\|null, "runs_7d": int}], "recent_tasks": [Task]}` (30 most recently updated). |
-| GET | `agents/` | `[{"name", "title", "description", "kind": "deterministic\|llm\|hybrid", "permissions": [str], "timeout_s", "max_attempts", "enabled": bool, "phase": int}]`. Later-phase agents are listed with `enabled: false`. |
-| GET, PUT | `settings/` | `{"enabled_agents": [str], "enabled_sources": [str], "max_jobs_per_run" (1-200), "min_match_score" (0-100), "max_shortlist" (1-50), "llm_explanations_enabled": bool, "daily_token_budget" (0-10,000,000), "concurrency" (1-8)}`. PUT takes the full object. `enabled_sources: []` means every available source. Only `job_matching` can be removed from `enabled_agents` (`400 agent_required` otherwise); later-phase agents cannot be added (`400 agent_not_available`); unknown sources give `400 unknown_source`. |
+| GET | `agents/` | `[{"name", "title", "description", "kind": "deterministic\|llm\|hybrid", "permissions": [str], "timeout_s", "max_attempts", "enabled": bool, "phase": int}]`. `resume_tailoring` (phase 4) runs; later-phase agents are listed with `enabled: false`. |
+| GET, PUT | `settings/` | `{"enabled_agents": [str], "enabled_sources": [str], "max_jobs_per_run" (1-200), "min_match_score" (0-100), "max_shortlist" (1-50), "llm_explanations_enabled": bool, "daily_token_budget" (0-10,000,000), "concurrency" (1-8), "max_tailored_resumes" (0-10, default 3; 0 turns tailoring off)}`. PUT takes the full object; `max_tailored_resumes` may be omitted (it then keeps its value). `enabled_sources: []` means every available source. Only `job_matching` and `resume_tailoring` can be removed from `enabled_agents` (`400 agent_required` otherwise); later-phase agents cannot be added (`400 agent_not_available`); unknown sources give `400 unknown_source`. `llm_explanations_enabled: false` also turns off AI rephrasing of resume bullets. |
 | GET | `usage/?days=7` | `{"provider": {"name", "model_fast", "model_standard", "is_mock", "configured"}, "totals": {"input_tokens", "output_tokens", "estimated_cost_usd": str}, "by_agent": [{"agent_name", "calls", "input_tokens", "output_tokens", "estimated_cost_usd"}], "by_day": [{"date", "input_tokens", "output_tokens", "estimated_cost_usd"}], "today_tokens": int, "daily_token_budget": int}`. `days` 1-90. |
 
 **Message:** `{"id", "role": "user|assistant|system", "content", "workflow_id": uuid|null, "created_at"}`.
@@ -185,14 +258,14 @@ All endpoints need authentication and are owner-scoped: another user's ids retur
 }
 ```
 
-- Stages, in order: `understanding_request` (Understanding request), `loading_profile` (Loading candidate profile), `searching_jobs` (Searching jobs), `removing_duplicates` (Removing duplicates), `evaluating_matches` (Evaluating matches), `quality_checks` (Running quality checks), `compiling_report` (Compiling results), `later_phases` (Applications, outreach, interviews; always `skipped` in Phase 3). A stage is `failed` when any of its tasks failed, `completed` when its tasks finished and at least one completed.
+- Stages, in order: `understanding_request` (Understanding request), `loading_profile` (Loading candidate profile), `searching_jobs` (Searching jobs), `removing_duplicates` (Removing duplicates), `evaluating_matches` (Evaluating matches), `customizing_resumes` (Customizing resumes; `skipped` unless the request asks for tailored resumes), `quality_checks` (Running quality checks), `compiling_report` (Compiling results), `later_phases` (Applications, outreach, interviews; always `skipped` until Phase 5). A stage is `failed` when any of its tasks failed, `completed` when its tasks finished and at least one completed.
 - `intent_source` is `llm` only when a real model produced the intent; the mock provider and the fallback are `rules`.
 - `progress` counts completed and skipped tasks, excluding later-phase placeholders.
 - `completed_with_errors`: the report was produced but a step failed (for example one source). `failed`: no report.
 
 **WorkflowDetail** = WorkflowSummary + `{"tasks": [Task], "report": Report|null, "error": {"code", "message"}|null, "conversation_id"}`.
 
-**SearchIntent:** `{"roles", "alternative_roles", "locations", "work_modes" (remote|hybrid|onsite), "experience_levels" (fresher|early_career|mid_level|senior), "max_years_experience", "freshness_days", "target_count", "company_include", "company_exclude", "skip_applied": bool, "required_skills", "preferred_skills", "outcomes" (discover|match|prepare_applications|find_contacts|draft_outreach|interview_prep), "notes"}`; list fields are string lists, the others integers or null. Locations use "Remote (India)" for remote roles in India and "Remote" for remote anywhere.
+**SearchIntent:** `{"roles", "alternative_roles", "locations", "work_modes" (remote|hybrid|onsite), "experience_levels" (fresher|early_career|mid_level|senior), "max_years_experience", "freshness_days", "target_count", "company_include", "company_exclude", "skip_applied": bool, "required_skills", "preferred_skills", "outcomes" (discover|match|tailor_resumes|prepare_applications|find_contacts|draft_outreach|interview_prep), "notes"}`; list fields are string lists, the others integers or null. Locations use "Remote (India)" for remote roles in India and "Remote" for remote anywhere. `tailor_resumes` is detected from requests such as "prepare the most suitable resume" or "tailor/customize/optimize my resume", and is implied by `prepare_applications` (which itself stays a skipped Phase 5 outcome).
 
 **Task:**
 
@@ -247,7 +320,8 @@ Component keys and weights: `required_skills` 30, `responsibilities` 20, `experi
   "qa": {"passed": true, "checks": [{"name": "verified_facts_only", "passed": true, "detail": "..."}]},
   "recommendations": ["..."], "limitations": ["..."],
   "skipped_outcomes": [{"outcome": "prepare_applications", "available_in_phase": 5}],
-  "next_steps": [{"title": "Review your shortlisted jobs", "href": "/jobs?ordering=-match_score"}],
+  "documents": [{"job_id", "title", "company_name", "generation_id", "decision": "reuse_original|tailored", "quality_passed": true, "page_count": 1, "changes_count": 4, "gaps": ["Kafka"]}],
+  "next_steps": [{"title": "Review your shortlisted jobs", "href": "/jobs?ordering=-match_score"}, {"title": "Review tailored resumes", "href": "/resumes?tab=tailored"}],
   "cost": {"input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": "0.000000"},
   "generated_at": "ISO 8601"
 }
@@ -255,12 +329,13 @@ Component keys and weights: `required_skills` 30, `responsibilities` 20, `experi
 
 - `jobs_fetched` counts what sources returned; `new_jobs` the listings created; `duplicates_removed` listings seen through several sources plus probable duplicates set aside; `filtered_out` the prefilter's removals (each with a reason).
 - The shortlist is the highest scores at or above `min_match_score`, at most `min(max_shortlist, target_count)`. `qa.passed` is set by the QA step and cannot be overridden.
+- `documents` lists the tailored resume drafts (empty unless the request asked for tailoring): one per selected job, best match first, at most `max_tailored_resumes`. Each `generation_id` opens in `GET /resumes/generations/{id}/`. When tailoring ran, QA adds `documents_verified_facts_only` (every fact id in every draft is currently verified, and the factual-accuracy and skills-authenticity gates pass on a fresh re-run) and `documents_quality_gates` (every draft passes its blocking gates). The "Review tailored resumes" next step appears when `documents` is not empty.
 - `limitations` always states that scores are fit estimates, and states when the mock provider was used, when the budget ran out, when AI explanations were discarded by the claim filter, when a step failed, and when a request could not be honored (for example skipping companies already applied to, which needs Phase 5).
 
 ## Dashboard and health
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/dashboard/summary/` | Counts, next actions, recent activity. `pipeline.jobs_discovered` is tracked from Phase 2: `{"value": <listings not rejected>, "tracked": true, "available_in_phase": 2}`. From Phase 3 `pipeline.relevant_opportunities` (listings not rejected whose latest match is at least `min_match_score`) and `pipeline.shortlisted` (distinct existing, non-rejected jobs in any workflow report's shortlist) are tracked; `recent_activity` includes workflow starts and completions and "Search report ready" items. Metrics that are not recorded yet return `{"value": null, "tracked": false, "available_in_phase": n}`. Next action `run_job_search` appears when the user has a search profile but no listings. |
+| GET | `/api/v1/dashboard/summary/` | Counts, next actions, recent activity. `pipeline.jobs_discovered` is tracked from Phase 2: `{"value": <listings not rejected>, "tracked": true, "available_in_phase": 2}`. From Phase 3 `pipeline.relevant_opportunities` (listings not rejected whose latest match is at least `min_match_score`) and `pipeline.shortlisted` (distinct existing, non-rejected jobs in any workflow report's shortlist) are tracked; `recent_activity` includes workflow starts and completions and "Search report ready" items. Metrics that are not recorded yet return `{"value": null, "tracked": false, "available_in_phase": n}` (`applications_prepared` stays untracked until Phase 5). `resumes` is `{"count": <uploaded resumes>, "latest_extraction_status", "tailored": <saved tailored versions>}`; "Tailored resume saved" appears in `recent_activity`. Next action `run_job_search` appears when the user has a search profile but no listings. |
 | GET | `/api/v1/health/live/` | Process is up. No auth. |
 | GET | `/api/v1/health/ready/` | Database, cache, object storage, task queue, AI provider status. `503` when a required dependency fails. `ai_provider` is `ok` with `provider`, `model_fast`, `model_standard` when an LLM is configured (no network call is made), otherwise `not_configured` (the mock provider is in use); it never makes the service degraded. |

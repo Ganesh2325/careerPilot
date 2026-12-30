@@ -38,7 +38,7 @@ class QAReviewAgent(Agent):
         "Checks the shortlist independently: verified facts only, valid scores, open jobs, no duplicates, "
         "and the request's locations and freshness honored. Its verdict cannot be overridden."
     )
-    permissions = frozenset({"jobs.read", "profile.read_verified"})
+    permissions = frozenset({"jobs.read", "profile.read_verified", "documents.read"})
 
     def run(self, ctx: AgentContext) -> AgentResult:
         outputs = ctx.outputs()
@@ -169,10 +169,51 @@ class QAReviewAgent(Agent):
             if rejected
             else "No AI explanation was rejected.",
         )
+        if ctx.workflow.tasks.filter(key="resume_selection").exists():
+            self._document_checks(ctx, outputs, check)
         passed = all(c["passed"] for c in checks)
         output = {"passed": passed, "checks": checks, "shortlist": ids, "failed_sources": failed_sources}
         failed = [c["name"] for c in checks if not c["passed"]]
         return AgentResult(output, "All checks passed." if passed else f"Failed checks: {', '.join(failed)}.")
+
+    @staticmethod
+    def _document_checks(ctx: AgentContext, outputs: dict[str, dict[str, Any]], check: Any) -> None:
+        """Re-read every tailored draft and re-run its gates against the current verified facts."""
+        generation_ids = [
+            str(outputs[k]["generation_id"])
+            for k in sorted(outputs)
+            if k.startswith("tailor_resume:") and outputs[k].get("generation_id")
+        ]
+        reviewed = ctx.tools.call("documents.read", generation_ids=generation_ids) if generation_ids else []
+        failed_steps = ctx.workflow.tasks.filter(key__startswith="tailor_resume:", status="failed").count()
+
+        def gate_passed(review: dict[str, Any], key: str) -> bool:
+            gates = (review.get("quality") or {}).get("gates") or []
+            return any(g["key"] == key and g["passed"] for g in gates)
+
+        untraced = [
+            r["generation_id"]
+            for r in reviewed
+            if r["unverified_fact_ids"]
+            or not gate_passed(r, "factual_accuracy")
+            or not gate_passed(r, "skills_authenticity")
+        ]
+        check(
+            "documents_verified_facts_only",
+            not untraced,
+            f"All {len(reviewed)} tailored resume(s) use only verified facts and verified skills."
+            if not untraced
+            else f"{len(untraced)} tailored resume(s) contain content that is not traceable to verified facts.",
+        )
+        blocked = [r["generation_id"] for r in reviewed if not (r.get("quality") or {}).get("passed")]
+        detail = (
+            f"All {len(reviewed)} tailored resume(s) pass the blocking quality gates."
+            if not blocked
+            else f"{len(blocked)} tailored resume(s) fail a blocking quality gate; review them before using them."
+        )
+        if failed_steps:
+            detail += f" {failed_steps} tailoring step(s) failed and produced no resume."
+        check("documents_quality_gates", not blocked, detail)
 
 
 def _experience_text(criteria: dict[str, Any]) -> str | None:
@@ -342,9 +383,26 @@ class ReportCompilerAgent(Agent):
             ),
             "notes": list(criteria.get("notes") or []),
         }
+        documents = self._documents(outputs)
+        tailor_tasks = [t for t in tasks if t.key.startswith("tailor_resume:")]
+        if any(t.key == "resume_selection" for t in tasks):
+            selection = outputs.get("resume_selection") or {}
+            if selection and int(selection.get("limit") or 0) == 0:
+                limitations.append(
+                    "Resume tailoring is turned off in your agent settings (maximum tailored resumes is 0)."
+                )
+            failed_tailoring = [t for t in tailor_tasks if t.status != "completed"]
+            if failed_tailoring:
+                limitations.append(
+                    f"{len(failed_tailoring)} tailored resume(s) could not be prepared; retry the failed step."
+                )
+            if any(not d["quality_passed"] for d in documents):
+                limitations.append("Some tailored resumes fail a quality check; open them to see why.")
         next_steps = (
             [{"title": "Review your shortlisted jobs", "href": "/jobs?ordering=-match_score"}] if top_matches else []
         )
+        if documents:
+            next_steps.append({"title": "Review tailored resumes", "href": "/resumes?tab=tailored"})
         if len(profile.get("verified_fact_ids") or []) < 5:
             next_steps.append({"title": "Verify more of your profile", "href": "/profile/review"})
         if any(s["error_code"] == "no_board_subscriptions" for s in sources):
@@ -380,6 +438,7 @@ class ReportCompilerAgent(Agent):
             "recommendations": narrative["recommendations"],
             "limitations": list(dict.fromkeys(limitations)),
             "skipped_outcomes": skipped_outcomes,
+            "documents": documents,
             "next_steps": next_steps,
             "cost": cost,
             "generated_at": timezone.now().isoformat(),
@@ -387,6 +446,32 @@ class ReportCompilerAgent(Agent):
         return AgentResult(
             {"report": report}, f"Report ready: {stats['shortlisted']} shortlisted of {stats['evaluated']} evaluated."
         )
+
+    @staticmethod
+    def _documents(outputs: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+        """Tailored resume drafts from the tailoring tasks, in match order."""
+        keys = sorted(
+            (k for k in outputs if k.startswith("tailor_resume:")), key=lambda k: int(k.split(":", 1)[1] or 0)
+        )
+        documents = []
+        for key in keys:
+            out = outputs[key]
+            if not out.get("generation_id"):
+                continue
+            documents.append(
+                {
+                    "job_id": out.get("job_id"),
+                    "title": out.get("title") or "",
+                    "company_name": out.get("company_name") or "",
+                    "generation_id": out["generation_id"],
+                    "decision": out.get("decision"),
+                    "quality_passed": bool(out.get("quality_passed")),
+                    "page_count": out.get("page_count"),
+                    "changes_count": int(out.get("changes_count") or 0),
+                    "gaps": list(out.get("gaps") or []),
+                }
+            )
+        return documents
 
     def preview(self, output: dict[str, Any] | None) -> dict[str, Any] | None:
         report = (output or {}).get("report")

@@ -16,7 +16,7 @@ from apps.jobs.services import listings_for
 from apps.preferences.models import CareerSearchProfile
 from apps.profiles.models import FactStatus, VerifiedProfessionalFact
 from apps.profiles.services import get_profile
-from apps.resumes.models import ExtractionStatus, Resume, ResumeVersion
+from apps.resumes.models import ExtractionStatus, Resume, ResumeKind, ResumeVersion, VersionKind
 
 # Pipeline metrics and the phase that starts recording them.
 PIPELINE_METRICS = {
@@ -58,6 +58,7 @@ ACTIVITY_LABELS = {
     "agents.workflow_completed_with_errors": "Job search workflow finished with errors",
     "agents.workflow_failed": "Job search workflow failed",
     "agents.workflow_cancelled": "Job search workflow cancelled",
+    "resume.tailored_accepted": "Tailored resume saved",
 }
 WORKFLOW_EVENT_LABELS = {"workflow.report": "Search report ready"}
 TRACKED_IN_PHASE_3 = ("relevant_opportunities", "shortlisted")
@@ -78,9 +79,15 @@ def build_summary(user: Any) -> dict[str, Any]:
     fact_counts = dict(
         VerifiedProfessionalFact.objects.for_user(user).alive().values_list("status").annotate(n=Count("id"))
     )
-    resumes = Resume.objects.for_user(user).alive()
+    resumes = Resume.objects.for_user(user).alive().exclude(kind=ResumeKind.TAILORED)  # uploaded resumes
     latest = (
-        ResumeVersion.objects.for_user(user).filter(resume__deleted_at__isnull=True).order_by("-created_at").first()
+        ResumeVersion.objects.for_user(user)
+        .filter(resume__deleted_at__isnull=True, kind=VersionKind.ORIGINAL_UPLOAD)
+        .order_by("-created_at")
+        .first()
+    )
+    tailored = (
+        ResumeVersion.objects.for_user(user).filter(resume__deleted_at__isnull=True, kind=VersionKind.TAILORED).count()
     )
     search_profiles = CareerSearchProfile.objects.for_user(user).filter(is_active=True).count()
     jobs_discovered = JobListing.objects.for_user(user).exclude(user_state=UserState.REJECTED).count()
@@ -144,6 +151,7 @@ def build_summary(user: Any) -> dict[str, Any]:
         "resumes": {
             "count": resumes.count(),
             "latest_extraction_status": latest.extraction_status if latest else None,
+            "tailored": tailored,  # accepted tailored versions (Phase 4)
         },
         "facts": {status: fact_counts.get(status, 0) for status in FactStatus.values},
         "search_profiles": search_profiles,

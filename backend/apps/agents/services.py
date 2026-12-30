@@ -22,7 +22,8 @@ from apps.preferences.models import CareerSearchProfile
 from . import engine, llm
 from .agents import AGENTS
 from .agents.intake import IntentParserAgent
-from .constants import MANDATORY_AGENTS, PHASE3_AGENTS
+from .agents.tailoring import tailoring_limit
+from .constants import AVAILABLE_AGENTS, MANDATORY_AGENTS
 from .models import (
     TERMINAL_WORKFLOW,
     AgentConversation,
@@ -60,6 +61,7 @@ def settings_dict(row: AgentSettings) -> dict[str, Any]:
         "llm_explanations_enabled": row.llm_explanations_enabled,
         "daily_token_budget": row.daily_token_budget,
         "concurrency": row.concurrency,
+        "max_tailored_resumes": row.max_tailored_resumes,
     }
 
 
@@ -67,7 +69,7 @@ def update_settings(user: Any, data: dict[str, Any]) -> AgentSettings:
     from apps.jobs import sources
 
     if "enabled_agents" in data:
-        unknown = sorted(set(data["enabled_agents"]) - set(PHASE3_AGENTS))
+        unknown = sorted(set(data["enabled_agents"]) - set(AVAILABLE_AGENTS))
         if unknown:
             raise DomainError("agent_not_available", "Some agents are not available.", details={"agents": unknown})
         missing = sorted(MANDATORY_AGENTS - set(data["enabled_agents"]))
@@ -75,7 +77,7 @@ def update_settings(user: Any, data: dict[str, Any]) -> AgentSettings:
             raise DomainError(
                 "agent_required", "These agents always run and cannot be turned off.", details={"agents": missing}
             )
-        data["enabled_agents"] = [a for a in PHASE3_AGENTS if a in data["enabled_agents"]]
+        data["enabled_agents"] = [a for a in AVAILABLE_AGENTS if a in data["enabled_agents"]]
     if "enabled_sources" in data:
         known = {e.metadata.key for e in sources.get_registry().catalog() if e.metadata.supports_search}
         unknown = sorted(set(data["enabled_sources"]) - known)
@@ -100,7 +102,9 @@ def _join(items: list[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def interpretation_text(intent: SearchIntent, *, profile: CareerSearchProfile | None, sources: int) -> str:
+def interpretation_text(
+    intent: SearchIntent, *, profile: CareerSearchProfile | None, sources: int, tailor_limit: int = 0
+) -> str:
     roles = intent.roles or list(profile.target_titles if profile else [])
     parts = [f"{_join(roles[:5])} roles" if roles else "jobs"]
     if not intent.roles and profile is not None:
@@ -138,6 +142,14 @@ def interpretation_text(intent: SearchIntent, *, profile: CareerSearchProfile | 
         f" I will search {sources} source{'s' if sources != 1 else ''}, remove duplicates, evaluate matches against "
         "your verified profile, and run quality checks."
     )
+    if "tailor_resumes" in intent.outcomes:
+        if tailor_limit > 0:
+            text += (
+                f" I will also tailor your resume for up to {tailor_limit} of the best matches, using only your "
+                "verified facts; you review every change before saving."
+            )
+        else:
+            text += " Resume tailoring is turned off in your agent settings, so no resume will be tailored."
     later = [o for o in intent.outcomes if o in LATER_OUTCOMES]
     if later:
         text += (
@@ -212,7 +224,12 @@ def chat(
                 owner=user,
                 conversation=conversation,
                 role=MessageRole.ASSISTANT,
-                content=interpretation_text(intent, profile=profile, sources=len(snapshot["sources"])),
+                content=interpretation_text(
+                    intent,
+                    profile=profile,
+                    sources=len(snapshot["sources"]),
+                    tailor_limit=tailoring_limit(snapshot),
+                ),
                 workflow=workflow,
             )
             user_msg.workflow = workflow

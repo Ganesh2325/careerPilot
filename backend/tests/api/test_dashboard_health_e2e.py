@@ -21,7 +21,7 @@ def test_new_user_dashboard_shows_next_actions_and_untracked_metrics(make_user) 
     assert summary["pipeline"]["shortlisted"] == {"value": 0, "tracked": True, "available_in_phase": 3}
     assert summary["pipeline"]["relevant_opportunities"] == {"value": 0, "tracked": True, "available_in_phase": 3}
     assert summary["pipeline"]["applications_prepared"] == {"value": None, "tracked": False, "available_in_phase": 5}
-    assert summary["resumes"] == {"count": 0, "latest_extraction_status": None}
+    assert summary["resumes"] == {"count": 0, "latest_extraction_status": None, "tailored": 0}
 
 
 def test_health_endpoints(anon: APIClient) -> None:

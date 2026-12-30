@@ -62,6 +62,21 @@ def test_agents_hold_least_privilege() -> None:
     assert "matches.write" not in AGENTS["qa_review"].permissions
     assert "llm.generate" not in AGENTS["job_discovery"].permissions  # reads external content, no model access
     assert AGENTS["profile_loader"].permissions == {"profile.read_verified"}
+    assert AGENTS["resume_tailoring"].permissions == {
+        "profile.read_verified",
+        "jobs.read",
+        "documents.write_draft",
+        "llm.generate",
+    }
+    assert TOOLS["documents.write_draft"].requires == {"documents.write_draft", "profile.read_verified", "jobs.read"}
+    assert "documents.write_draft" not in AGENTS["qa_review"].permissions  # QA reads drafts, never writes them
+
+
+def test_tailoring_tool_is_denied_without_its_permission(spy: list[str]) -> None:
+    box = ToolBox(user=object(), workflow=None, granted={"profile.read_verified", "jobs.read", "llm.generate"})
+    with pytest.raises(PermissionDenied, match=r"documents\.write_draft"):
+        box.call("documents.write_draft", job_id="x")
+    assert spy == []
 
 
 def test_register_rejects_unknown_permissions() -> None:

@@ -53,10 +53,11 @@ class ResumeVersionDetailSerializer(ResumeVersionSummarySerializer):
 
 class ResumeSerializer(serializers.ModelSerializer):
     latest_version = serializers.SerializerMethodField()
+    job_id = serializers.UUIDField(read_only=True, allow_null=True)
 
     class Meta:
         model = Resume
-        fields = ["id", "title", "is_master", "created_at", "updated_at", "latest_version"]
+        fields = ["id", "title", "is_master", "kind", "job_id", "created_at", "updated_at", "latest_version"]
 
     def get_latest_version(self, obj: Resume) -> dict | None:  # type: ignore[type-arg]
         versions = list(obj.versions.all())

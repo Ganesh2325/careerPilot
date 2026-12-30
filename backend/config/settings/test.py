@@ -33,6 +33,7 @@ REST_FRAMEWORK = {
         "jobs_search": "1000/min",
         "jobs_import": "1000/min",
         "agent_chat": "1000/min",
+        "resume_tailor": "1000/min",
     },
 }
 JOB_SOURCES_ENABLE_MOCK = True

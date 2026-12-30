@@ -33,7 +33,7 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework import status as http_status
 
-from ai.orchestrator.planner import PlanSettings, SourceSpec, build_plan, expand_matching
+from ai.orchestrator.planner import PlanSettings, SourceSpec, build_plan, expand_matching, expand_tailoring
 from ai.providers.base import LLMError
 from ai.schemas.contracts import SearchIntent
 from ai.schemas.validate import validate
@@ -179,6 +179,7 @@ def workflow_settings(user: Any) -> dict[str, Any]:
         "llm_explanations_enabled": row.llm_explanations_enabled,
         "daily_token_budget": row.daily_token_budget,
         "concurrency": min(row.concurrency, settings.AGENT_MAX_CONCURRENCY),
+        "max_tailored_resumes": row.max_tailored_resumes,
         "enabled_agents": list(row.enabled_agents),
         "provider": {"name": info.name, "model": info.model_fast, "is_mock": info.is_mock},
         "scope": sorted(PHASE3_SCOPE),
@@ -352,6 +353,9 @@ def _completion_message(wf: AgentWorkflow, tasks: list[AgentTask], status: str) 
         f"{report.get('headline', 'Search finished')}. Evaluated {stats.get('evaluated', 0)} job(s) and "
         f"shortlisted {stats.get('shortlisted', 0)}."
     )
+    documents = report.get("documents") or []
+    if documents:
+        text += f" Prepared {len(documents)} tailored resume draft(s) for your review; nothing was submitted."
     if status == WorkflowStatus.COMPLETED_WITH_ERRORS:
         text += " Some steps failed; the report lists them."
     if not (report.get("qa") or {}).get("passed", True):
@@ -426,6 +430,8 @@ def _classify(exc: BaseException) -> AgentError:
 def _after_complete(wf: AgentWorkflow, task: AgentTask) -> None:
     if task.key == "prefilter":
         _expand_matching(wf, task)
+    elif task.key == "resume_selection":
+        _expand_tailoring(wf, task)
     elif task.key == "compile_report":
         wf.report = (task.output or {}).get("report")
         wf.save(update_fields=["report", "updated_at"])
@@ -447,9 +453,45 @@ def _expand_matching(wf: AgentWorkflow, prefilter: AgentTask) -> None:
         AgentTask.objects.filter(workflow=wf, sort_order__gt=prefilter.sort_order).exclude(
             pk__in=[t.pk for t in created]
         ).update(sort_order=F("sort_order") + shift)
-    qa.depends_on = [str(prefilter.pk), *[str(t.pk) for t in created]]
+    batch_ids = [str(t.pk) for t in created]
+    selection = AgentTask.objects.filter(workflow=wf, key="resume_selection").first()
+    if selection is not None:  # resume selection needs every batch's scores
+        selection.depends_on = [str(prefilter.pk), *batch_ids]
+        selection.save(update_fields=["depends_on", "updated_at"])
+    tailoring = [
+        str(pk)
+        for pk in AgentTask.objects.filter(workflow=wf, key__startswith="tailor_resume:").values_list("pk", flat=True)
+    ]
+    qa.depends_on = [
+        str(prefilter.pk),
+        *batch_ids,
+        *([str(selection.pk)] if selection is not None else []),
+        *tailoring,
+    ]
     qa.save(update_fields=["depends_on", "updated_at"])
     wf.plan = [p for p in (wf.plan or []) if not str(p.get("key", "")).startswith("match:batch-")] + [
+        asdict(p) for p in planned
+    ]
+    wf.save(update_fields=["plan", "updated_at"])
+    for t in created:
+        _task_event(t)
+
+
+def _expand_tailoring(wf: AgentWorkflow, selection: AgentTask) -> None:
+    """One tailoring task per selected job; QA waits for them (run_on_partial, so one failure is reported)."""
+    AgentTask.objects.filter(workflow=wf, key__startswith="tailor_resume:").exclude(status=TaskStatus.RUNNING).delete()
+    planned = expand_tailoring(list((selection.output or {}).get("selected") or []))
+    ids = {"resume_selection": str(selection.pk)}
+    created = _create_tasks(wf, planned, start_order=selection.sort_order + 1, ids=ids) if planned else []
+    if created:
+        AgentTask.objects.filter(workflow=wf, sort_order__gt=selection.sort_order).exclude(
+            pk__in=[t.pk for t in created]
+        ).update(sort_order=F("sort_order") + len(created))
+    qa = AgentTask.objects.get(workflow=wf, key="qa_review")
+    existing = {str(pk) for pk in AgentTask.objects.filter(workflow=wf).values_list("pk", flat=True)}
+    qa.depends_on = list(dict.fromkeys([*(d for d in qa.depends_on if d in existing), *(str(t.pk) for t in created)]))
+    qa.save(update_fields=["depends_on", "updated_at"])
+    wf.plan = [p for p in (wf.plan or []) if not str(p.get("key", "")).startswith("tailor_resume:")] + [
         asdict(p) for p in planned
     ]
     wf.save(update_fields=["plan", "updated_at"])

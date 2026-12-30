@@ -123,6 +123,8 @@ STORAGES = {
 }
 
 RESUME_MAX_UPLOAD_BYTES = env_int("RESUME_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+# Page size for generated resumes when a request does not choose one: "A4" or "LETTER".
+RESUME_DEFAULT_PAGE_SIZE = env_str("RESUME_DEFAULT_PAGE_SIZE", "A4").upper()
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = RESUME_MAX_UPLOAD_BYTES + 1024 * 1024
 
@@ -144,6 +146,8 @@ CELERY_TASK_TIME_LIMIT = 180
 # Unrouted tasks (emails, exports, purges) go to "default", which the worker consumes.
 CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ROUTES = {
+    # Exact names win over the patterns below: tailoring runs with the other agent work.
+    "apps.resumes.tasks.run_resume_generation": {"queue": "agents"},
     "apps.resumes.tasks.*": {"queue": "extraction"},
     # Named explicitly: unrouted tasks go to Celery's built-in "celery" queue, which the Compose worker
     # (-Q default,extraction) does not consume. A dedicated "connectors" queue needs a worker change first.
@@ -219,6 +223,7 @@ REST_FRAMEWORK = {
         "jobs_search": env_str("THROTTLE_JOBS_SEARCH", "30/hour"),
         "jobs_import": env_str("THROTTLE_JOBS_IMPORT", "60/hour"),
         "agent_chat": env_str("THROTTLE_AGENT_CHAT", "60/hour"),
+        "resume_tailor": env_str("THROTTLE_RESUME_TAILOR", "60/hour"),
     },
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
 }

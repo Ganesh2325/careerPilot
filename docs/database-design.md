@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Phase 1, Phase 2 (job discovery), and Phase 3 (agents and matching) schema. Later phases add application, company, outreach, interview, and integration tables (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
+Status: Phase 1, Phase 2 (job discovery), Phase 3 (agents and matching), and Phase 4 (resume tailoring) schema. Later phases add application, company, outreach, interview, and integration tables (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
 
 ## Conventions
 
@@ -118,7 +118,7 @@ erDiagram
 
 | Table | Purpose | Key constraints and indexes |
 |---|---|---|
-| `agents_agentsettings` | Per-user agent controls: `enabled_agents`, `enabled_sources` (empty = all), `max_jobs_per_run`, `min_match_score`, `max_shortlist`, `llm_explanations_enabled`, `daily_token_budget`, `concurrency` | One per user |
+| `agents_agentsettings` | Per-user agent controls: `enabled_agents`, `enabled_sources` (empty = all), `max_jobs_per_run`, `min_match_score`, `max_shortlist`, `llm_explanations_enabled`, `daily_token_budget`, `concurrency`, `max_tailored_resumes` (Phase 4, default 3, 0-10) | One per user. Migration `agents.0002` adds `resume_tailoring` to existing `enabled_agents` lists |
 | `agents_agentconversation` | Chat thread: `title`, `last_message_at` | Ordered by `last_message_at` |
 | `agents_agentmessage` | One chat message: `role` (`user`, `assistant`, `system`), plain-text `content` (≤ 8,000), optional `workflow` | FK conversation cascade; workflow `SET NULL` |
 | `agents_agentworkflow` | One request: `user_message`, `title`, `status`, `intent` (validated SearchIntent JSON), `intent_source`, `plan` (planned tasks), `report`, `settings_snapshot` (settings, provider, permission scope, sources at start), `profile_version`, `error`, `cancel_requested`, start and end times, `correlation_id`, `event_sequence` (last event number) | Index `(owner, status)` |
@@ -129,6 +129,38 @@ erDiagram
 | `jobs_jobmatch` | Fit estimate of one listing: `score`, `category`, full `report` (MatchReport JSON), `explanation_source`, `profile_version`, optional `search_profile` and `workflow`, `computed_at` | Unique `(owner, listing, profile_version, search_profile)`, plus unique `(owner, listing, profile_version)` where `search_profile` is null (NULLs are distinct in unique constraints); indexes `(owner, listing, -computed_at)`, `(owner, score)` |
 
 Task outputs hold the user's verified-fact snapshot and job data needed by later steps. They are owned rows like any other: included in the data export and deleted with the account.
+
+## Phase 4: resume tailoring
+
+### Entity relationships
+
+```mermaid
+erDiagram
+    USER ||--o{ RESUME_GENERATION : owns
+    JOB_LISTING |o--o{ RESUME_GENERATION : "for (SET NULL)"
+    CAREER_SEARCH_PROFILE |o--o{ RESUME_GENERATION : "from (SET NULL)"
+    AGENT_WORKFLOW |o--o{ RESUME_GENERATION : "created by (SET NULL)"
+    RESUME_VERSION |o--o{ RESUME_GENERATION : "base master version (SET NULL)"
+    RESUME_GENERATION ||--o{ RESUME_CHANGE : records
+    RESUME_GENERATION |o--o| RESUME_VERSION : "saved as (SET NULL)"
+    JOB_LISTING |o--o{ RESUME : "tailored for (SET NULL)"
+```
+
+### Tables
+
+| Table | Purpose | Key constraints and indexes |
+|---|---|---|
+| `resumes_resume` (changed) | Adds `kind` (`uploaded` default, `tailored`) and `job` (nullable FK, `SET NULL`). A tailored resume groups every accepted version for one job, titled "{company} – {title}". It can never be the master. | Existing one-master constraint unchanged |
+| `resumes_resumeversion` (changed use) | `kind=tailored` rows hold a PDF rendered by CareerPilot: `storage_key` `users/{uid}/resumes/{uuid}.pdf`, `sha256`, `size_bytes`, `content_type` `application/pdf`, `scan_status=clean`, `extraction_status=completed`, `extracted_text` (plain-text render), `extraction_result=null`, `facts_imported=0`, `page_count`. Extraction never runs on them and they are skipped by the duplicate-upload check. | |
+| `resumes_resumegeneration` | One tailoring run for one job: `job`, `search_profile`, `workflow` (all nullable, `SET NULL`), `base_resume_version` (the master resume's latest version, reference only), `profile_version`, `options` (`page_limit`, `page_size`) and `options_hash` (SHA-256 of the sorted options), `status` (`pending`, `running`, `completed`, `failed`, `blocked`), `decision` (`reuse_original`, `tailored`), `decision_reason`, `original_document` (the master ResumeDocument at generation time), `document`, `keyword_coverage`, `quality`, `layout`, `original_layout`, `job_keywords` (the canonical required and preferred names used), `rephrase_findings` (rejected AI rewrites), `provider`, `model`, `is_mock`, `rephrasing_source` (`llm`, `none`), `error`, `accepted_at`, `saved_version` (`SET NULL`), `started_at`, `completed_at` | Indexes `(owner, job)`, `(owner, status)`. Reuse lookup: `(owner, job, profile_version, options_hash, status=completed)` |
+| `resumes_resumechange` | One recorded change: `generation` (cascade), `order`, `type`, `section`, `target_id`, `before`, `after`, `reason`, `fact_ids`, `source` (`llm`, `deterministic`), `data` (what replay needs: the new order of ids or the new text; not exposed by the API), `reverted`, `revertible` | Unique `(generation, order)` |
+
+### Design notes
+
+- **Quality report as JSON.** The design lists a `ResumeQualityReport` model. It is stored as the `quality` JSON column on the generation instead: it is recomputed on every revert, restore, and accept against the current verified facts, nothing queries inside it, and keeping it on the row means it can never disagree with the document it describes.
+- **Replay instead of patching.** `document` is always `apply_changes(original_document, non-reverted changes)`. Reverting a change flips `reverted` and recomputes; nothing edits `document` directly, so a revert can never leave a half-applied edit.
+- **Immutable originals.** Uploads are never written to by tailoring. Accepting writes a new `ResumeVersion`; deleting a generation leaves that version in place.
+- **Privacy.** Every table is owned (`owner_id`, cascade). The data export includes `resume_generations` and `resume_changes`; account deletion removes the rows and every stored file, including tailored PDFs (they are `ResumeVersion` rows, whose keys are collected before deletion).
 
 ## Fact fingerprints
 

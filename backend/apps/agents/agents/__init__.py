@@ -1,4 +1,4 @@
-"""Agent registry. Phase 3 agents run; later-phase agents are listed (disabled) so the UI can show them."""
+"""Agent registry. Phase 3 and 4 agents run; later-phase agents are listed (disabled) so the UI can show them."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from .discovery import DeduplicationAgent, JobDiscoveryAgent, PrefilterAgent
 from .intake import IntentParserAgent, PreferenceLoaderAgent, ProfileLoaderAgent
 from .matching import JobMatchingAgent
 from .review import QAReviewAgent, ReportCompilerAgent
+from .tailoring import ResumeTailoringAgent
 
 AGENTS: dict[str, Agent] = {
     a.name: a
@@ -20,6 +21,7 @@ AGENTS: dict[str, Agent] = {
         DeduplicationAgent(),
         PrefilterAgent(),
         JobMatchingAgent(),
+        ResumeTailoringAgent(),
         QAReviewAgent(),
         ReportCompilerAgent(),
     )
@@ -33,14 +35,6 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "description": "Researches companies from cited public sources.",
         "kind": "llm",
         "phase": 7,
-        "timeout_s": 120,
-    },
-    {
-        "name": "resume_tailoring",
-        "title": "Resume tailoring",
-        "description": "Tailors your resume to a job using only verified facts, with every change explained.",
-        "kind": "hybrid",
-        "phase": 4,
         "timeout_s": 120,
     },
     {

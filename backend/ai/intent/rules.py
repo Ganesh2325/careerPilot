@@ -385,10 +385,20 @@ _REQUIRED_CUE = re.compile(r"\b(?:must (?:have|know|use)|required skills?|requir
 
 _OUTCOME_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
+        "tailor_resumes",
+        re.compile(
+            r"\bprepare\b[^.]{0,30}\b(?:most )?suitable (?:resume|cv)s?\b|"
+            r"\b(?:tailor(?:ed|s|ing)?|customi[sz](?:e|ed|es|ing)|optimi[sz](?:e|ed|es|ing)|adapt(?:ed|s|ing)?)\b"
+            r"[^.]{0,20}\b(?:resume|cv)s?\b|"
+            r"\b(?:resume|cv)s?\b[^.]{0,15}\b(?:tailored|customi[sz]ed|optimi[sz]ed)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "prepare_applications",
         re.compile(
             r"\bprepare\b[^.]{0,40}\b(?:resume|cv|application|cover letter)s?\b|\bapplications? ready\b|"
-            r"\btailor(?:ed)?\b[^.]{0,20}\b(?:resume|cv)\b|\bready for submission\b|"
+            r"\bready for submission\b|"
             r"\bapply (?:to|for) (?:them|these|the)\b",
             re.IGNORECASE,
         ),

@@ -1,6 +1,6 @@
 # CareerPilot: Agent Architecture
 
-Status: Draft v0.1. Sections 1–10 are the design; [section 11](#11-phase-3-as-built) records what Phase 3 implements and where it differs.
+Status: Draft v0.1. Sections 1–10 are the design; [section 11](#11-phase-3-as-built) records what Phase 3 implements and where it differs, and [section 12](#12-phase-4-as-built-resume-tailoring) does the same for Phase 4.
 
 ## 1. Design rules
 
@@ -308,7 +308,7 @@ flowchart LR
 | `qa_review` | det. | `jobs.read`, `profile.read_verified` | 60 s | 3 | Independent checks (it re-reads verified facts and jobs instead of trusting upstream outputs): `verified_facts_only`, `scores_in_range`, `jobs_still_active`, `no_duplicate_jobs`, `intent_locations`, `intent_freshness`, `excluded_companies`, `source_failures_reported`, `llm_output_filter`. Sets `qa.passed`; no other step can change it. |
 | `report_compiler` | hybrid | `jobs.read`, `llm.generate` | 60 s | 3 | Deterministic report; LLM `ReportNarrative` for headline, overview, and recommendations, with a template fallback and the same claim filter. |
 
-Later-phase agents (`company_intelligence`, `resume_tailoring`, `cover_letter`, `application_preparation`, `recruiter_outreach`, `application_tracking`, `interview_preparation`) are listed by `GET /agent/agents/` with `enabled: false`, their phase, and no permissions.
+Later-phase agents (`company_intelligence`, `cover_letter`, `application_preparation`, `recruiter_outreach`, `application_tracking`, `interview_preparation`) are listed by `GET /agent/agents/` with `enabled: false`, their phase, and no permissions. `resume_tailoring` runs from Phase 4 ([section 12](#12-phase-4-as-built-resume-tailoring)).
 
 ### 11.4 Tools and permissions
 
@@ -324,6 +324,8 @@ Later-phase agents (`company_intelligence`, `resume_tailoring`, `cover_letter`, 
 | `jobs.mark_duplicates` | Duplicate summary for the run's listings |
 | `matches.write` | Upsert `JobMatch` |
 | `llm.generate` | One structured LLM call (no database access, thread-safe); also gates the budget lookup |
+| `documents.write_draft` (requires `profile.read_verified` and `jobs.read` too) | Phase 4: create or reuse a draft tailored resume for one job (`apps/resumes/generation.py`); stores a draft only |
+| `documents.read` (requires `profile.read_verified` too) | Phase 4: re-run the quality gates of the user's drafts against the current verified facts, for QA |
 
 No tool submits, sends, approves, or modifies preferences.
 
@@ -370,3 +372,45 @@ No tool submits, sends, approves, or modifies preferences.
 - Every call writes an `AgentExecution` (provider, model, prompt hash, tokens, latency, status `succeeded`/`failed`/`rejected_by_qa`, error code, request digest) and, when tokens were used, an `LLMUsage` ledger row with `estimated_cost_usd` from `LLM_PRICING_USD_PER_MTOK`.
 - Before LLM work the agent reads the remaining daily budget (`AgentSettings.daily_token_budget` minus today's ledger tokens). The intent parser needs 2,000 tokens; the matcher admits explanations while their estimated cost (prompt length / 4 + 500) fits; the report writer needs its prompt estimate + 800. When the budget is short the step uses its deterministic path and the report states the limitation. The workflow is not failed or paused.
 - Per-user controls in `AgentSettings`: `max_jobs_per_run` (default 50, at most 200), `min_match_score` (45), `max_shortlist` (15), `llm_explanations_enabled`, `daily_token_budget` (200,000), `concurrency` (4, at most 8 and at most `AGENT_MAX_CONCURRENCY`).
+
+## 12. Phase 4 as built: resume tailoring
+
+The pipeline (master document, keywords, deterministic operations, rephrase validator, gates, rendering) is described in [resume-processing.md](resume-processing.md). This section covers how it plugs into the orchestrator.
+
+### 12.1 Stage, tasks, and expansion
+
+```mermaid
+flowchart LR
+    PF[prefilter] --> M1[match:batch-1]
+    PF --> M2[match:batch-N]
+    M1 --> RS[resume_selection<br/>run_on_partial]
+    M2 --> RS
+    RS --> T1[tailor_resume:1]
+    RS --> T2[tailor_resume:K]
+    T1 --> QA[qa_review<br/>run_on_partial]
+    T2 --> QA
+    M1 --> QA
+    QA --> CR[compile_report]
+```
+
+- Stage `customizing_resumes` ("Customizing resumes") sits after `evaluating_matches` in `ai/orchestrator/planner.py` `STAGES`.
+- Outcome `tailor_resumes` is part of `SearchIntent`. The rule parser sets it for "prepare the most suitable resume" and "tailor / customize / optimize (my) resume/CV"; `SearchIntent.normalized()` adds it whenever `prepare_applications` is present. `prepare_applications` itself is still a skipped Phase 5 outcome.
+- When the intent has `tailor_resumes`, the planner adds `resume_selection` (agent `resume_tailoring`, `run_on_partial`) depending on `prefilter`, and `qa_review` depends on it. When the prefilter finishes, `expand_matching` also points `resume_selection` at every match batch.
+- `resume_selection` computes the same shortlist QA uses (`select_shortlist` over every batch's scores), drops closed, stale, and rejected jobs, and keeps the first `max_tailored_resumes` (`AgentSettings`, default 3, 0-10; 0, or `resume_tailoring` removed from `enabled_agents`, selects nothing). When it completes, `expand_tailoring` (plain code, like `expand_matching`) creates one `tailor_resume:N` task per selected job, and `qa_review` gains them as dependencies in the same transaction. QA runs on partial results, so one failed tailoring step is reported rather than blocking the report.
+
+### 12.2 The `resume_tailoring` agent
+
+| Agent | Kind | Permissions | Timeout | Attempts | What it does |
+|---|---|---|---:|---:|---|
+| `resume_tailoring` | hybrid | `profile.read_verified`, `jobs.read`, `documents.write_draft`, `llm.generate` | 120 s | 2 | `resume_selection`: picks the jobs. `tailor_resume:N`: calls `documents.write_draft`, which runs the same service as `POST /resumes/tailor/` in the task's thread, so its LLM call is recorded on the task (`AgentExecution`, `LLMUsage`). Same job, profile version, and options as an earlier `completed` generation reuses it (idempotent across workflows). A failed generation fails the task (permanent error). |
+
+It holds no tool that submits, sends, approves, or changes preferences. `qa_review` gains `documents.read` (read-only) and two checks when tailoring ran:
+
+- `documents_verified_facts_only`: every fact id used by every draft is currently verified, and the factual-accuracy and skills-authenticity gates pass when re-run now (QA re-reads, it does not trust the tailoring task's output).
+- `documents_quality_gates`: every draft passes its blocking gates; failed tailoring steps are named in the detail.
+
+The report gains `documents` (one entry per draft: job, generation id, decision, gate result, page count, change count, gaps) and the next step "Review tailored resumes" (`/resumes?tab=tailored`) when there is any. The completion message says how many drafts were prepared and that nothing was submitted. The dashboard counts saved tailored versions in `resumes.tailored`; `pipeline.applications_prepared` stays untracked until Phase 5.
+
+### 12.3 Prompt-injection defense for rephrasing
+
+The only LLM step is the optional bullet rephraser (`ai/prompts/resume_rephraser/v1.md`, schema `ResumeRewrites`: at most 8 `{bullet_id, text}` with text up to 300 characters). Its prompt holds the candidate's own bullet texts tagged with ids and the code-computed keyword list (canonical skill names from `common/skills.py`). The job description, title, and company never reach it, so there is no untrusted block to defend. Every rewrite then passes the deterministic validator, and the factual-accuracy gate re-validates stored rewrites. With the mock provider no call is made (`rephrasing_source: "none"`). The budget check counts the system instruction and the prompt plus 600 output tokens; when the budget is short, or `llm_explanations_enabled` is off, or the provider fails, nothing is rephrased and the decision reason says why. Tested with a fake model that adds "Kubernetes" and inflates "6 REST endpoints": the rewrites are rejected, the originals kept, and the call is recorded as `rejected_by_qa` (`tests/api/test_tailoring.py::test_injected_rewrites_are_rejected_and_originals_kept`).

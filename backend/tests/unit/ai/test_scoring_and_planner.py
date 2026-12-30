@@ -280,3 +280,41 @@ def test_expand_matching_batches() -> None:
     assert batches[2].title == "Evaluate jobs 21-23"
     assert all(b.depends_on == ("prefilter",) for b in batches)
     assert expand_matching([]) == []
+
+
+def test_plan_with_tailoring_adds_resume_selection_before_qa() -> None:
+    intent = SearchIntent(roles=["Backend Developer"], outcomes=["prepare_applications"]).normalized()
+    assert intent.outcomes == ["discover", "match", "tailor_resumes", "prepare_applications"]
+    plan = build_plan(intent, PlanSettings(sources=(SourceSpec("mock", "Demo"),)))
+    by_key = {p.key: p for p in plan}
+    selection = by_key["resume_selection"]
+    assert (selection.agent_name, selection.stage, selection.run_on_partial) == (
+        "resume_tailoring",
+        "customizing_resumes",
+        True,
+    )
+    assert selection.depends_on == ("prefilter",)
+    assert by_key["qa_review"].depends_on == ("prefilter", "resume_selection")
+    assert [p.key for p in plan].index("resume_selection") < [p.key for p in plan].index("qa_review")
+    assert by_key["outcome:prepare_applications"].status == "skipped"  # applications remain Phase 5
+    assert "outcome:tailor_resumes" not in by_key
+    plain = build_plan(SearchIntent(roles=["x"]).normalized(), PlanSettings(sources=()))
+    assert "resume_selection" not in {p.key for p in plain}
+
+
+def test_stages_include_customizing_resumes_after_matching() -> None:
+    from ai.orchestrator.planner import STAGES
+
+    keys = [k for k, _ in STAGES]
+    assert keys.index("customizing_resumes") == keys.index("evaluating_matches") + 1
+    assert dict(STAGES)["customizing_resumes"] == "Customizing resumes"
+
+
+def test_expand_tailoring_one_task_per_job() -> None:
+    from ai.orchestrator.planner import expand_tailoring
+
+    tasks = expand_tailoring(["a", "b"])
+    assert [t.key for t in tasks] == ["tailor_resume:1", "tailor_resume:2"]
+    assert all(t.depends_on == ("resume_selection",) and t.agent_name == "resume_tailoring" for t in tasks)
+    assert tasks[1].input == {"job_id": "b", "rank": 2}
+    assert expand_tailoring([]) == []

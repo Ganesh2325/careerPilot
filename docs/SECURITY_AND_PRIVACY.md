@@ -95,6 +95,11 @@ flowchart LR
 - **Mock provider.** Without a key the mock provider is used. It is labeled `mock` in the workflow, usage, health, and report, and outputs produced through it are labeled `rules` or `deterministic`, never `llm`.
 - **Limits.** Per-user daily token budget, per-run job limit, shortlist size, and concurrency (`AgentSettings`); throttle `agent_chat` (60/hour). Spending the budget switches to deterministic output instead of failing.
 
+### 8.2 As built in Phase 4 (resume tailoring)
+
+- **What is sent.** Only when a real model is configured and a tailored resume is generated: up to 8 of the candidate's verified bullet texts (each with an opaque bullet id) and the job's keyword names from the skill taxonomy. Contact details, the summary, item headings and dates, and the job description, title, and company are not sent (a bullet can still name something it already says). The mock provider makes no call.
+- **What is stored.** Generated documents, change history, and gate results are owned rows (`resumes_resumegeneration`, `resumes_resumechange`); accepted PDFs are stored under `users/{uid}/resumes/`. Both are in the data export and are deleted with the account. Tailor, accept, revert, restore, and export are audit-logged.
+
 ## 9. Privacy
 
 ### 9.1 India: DPDP Act 2023 and DPDP Rules 2025

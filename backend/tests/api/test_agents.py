@@ -208,6 +208,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "searching_jobs",
         "removing_duplicates",
         "evaluating_matches",
+        "customizing_resumes",
         "quality_checks",
         "compiling_report",
         "later_phases",
@@ -218,6 +219,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "searching_jobs": "completed",
         "removing_duplicates": "completed",
         "evaluating_matches": "completed",
+        "customizing_resumes": "completed",
         "quality_checks": "completed",
         "compiling_report": "completed",
         "later_phases": "skipped",
@@ -723,9 +725,16 @@ def test_agents_catalog(client: APIClient) -> None:
     by_name = {a["name"]: a for a in agents}
     assert by_name["job_matching"]["enabled"] is True
     assert by_name["job_matching"]["permissions"] == ["jobs.read", "llm.generate", "matches.write"]
+    assert by_name["resume_tailoring"]["enabled"] is True
+    assert by_name["resume_tailoring"]["phase"] == 4
+    assert by_name["resume_tailoring"]["permissions"] == [
+        "documents.write_draft",
+        "jobs.read",
+        "llm.generate",
+        "profile.read_verified",
+    ]
     for later, phase in [
         ("company_intelligence", 7),
-        ("resume_tailoring", 4),
         ("cover_letter", 5),
         ("application_preparation", 5),
         ("recruiter_outreach", 7),
@@ -763,6 +772,7 @@ def test_settings_validation(client: APIClient) -> None:
             "job_matching",
             "qa_review",
             "report_compiler",
+            "resume_tailoring",
         ],
         "enabled_sources": [],
         "max_jobs_per_run": 50,
@@ -771,12 +781,15 @@ def test_settings_validation(client: APIClient) -> None:
         "llm_explanations_enabled": True,
         "daily_token_budget": 200000,
         "concurrency": 4,
+        "max_tailored_resumes": 3,
     }
     bad = [
         {"max_jobs_per_run": 201},
         {"concurrency": 9},
         {"min_match_score": 101},
-        {"enabled_agents": ["resume_tailoring", *current["enabled_agents"]]},
+        {"enabled_agents": ["cover_letter", *current["enabled_agents"]]},
+        {"max_tailored_resumes": 11},
+        {"max_tailored_resumes": -1},
         {"enabled_agents": ["job_matching"]},
         {"enabled_sources": ["nope"]},
     ]

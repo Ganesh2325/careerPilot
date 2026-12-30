@@ -64,9 +64,14 @@ def job_from(job: dict[str, Any]) -> JobInput:
 
 
 def candidate_skill_names(profile: dict[str, Any]) -> set[str]:
+    """Skills the verified profile supports: listed skills, project technologies, and skills named in
+    verified experience and project bullets. Matching and QA must use the same set, or QA flags
+    explanations that cite skills the matcher legitimately found in a bullet."""
     names = {canonical_skill(s["name"]) for s in profile.get("skills") or [] if s.get("name")}
     for p in profile.get("projects") or []:
         names |= {canonical_skill(t) for t in p.get("technologies") or []}
+    for entry in [*(profile.get("experience") or []), *(profile.get("projects") or [])]:
+        names |= {m.skill.name for m in find_skills_in_text(" ".join(entry.get("bullets") or []))}
     return names
 
 

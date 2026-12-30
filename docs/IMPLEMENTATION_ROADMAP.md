@@ -20,7 +20,7 @@ Each phase ends with a working, tested vertical slice. A phase is complete only 
 | 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | **Done in code**: backend tested; frontend written and type-checked, not yet built or rendered (no npm access in the build sandbox) |
 | 2 | Job discovery engine | Jobs discovered from at least two permitted methods, with provenance, filters, and deduplication | **Backend done** (Greenhouse, Lever, link import, manual entry, demo data); Ashby pending review; frontend screens written and type-checked, not yet rendered |
 | 3 | Multi-agent system | One natural-language request runs a real workflow with live agent status | **Backend done** with the Gemini adapter and the labeled mock provider; the Gemini adapter is tested against API-shaped fakes only (no network from the build sandbox); frontend screens are built separately |
-| 4 | Resume tailoring | Truthful job-specific resume with explained changes; original reused when it fits | Not started |
+| 4 | Resume tailoring | Truthful job-specific resume with explained changes; original reused when it fits | **Backend done** (deterministic tailoring, rephrase validator, nine gates, PDF and DOCX writers, API, orchestrator agent); AI rephrasing tested against fakes only; frontend built separately |
 | 5 | Application preparation | Complete package reviewed and approved per application; tracked status | Not started |
 | 6 | Automation and integrations | Browser-assisted autofill on supported pages; user keeps final control | Not started |
 | 7 | Advanced intelligence | Company research, outreach drafts, interview prep, scheduling, analytics | Not started |
@@ -131,6 +131,20 @@ Original plan:
 - Evaluation harness with first datasets.
 
 ## Phase 4: Resume tailoring
+
+Status as of the Phase 4 backend delivery:
+
+| Item | Status |
+|---|---|
+| Rendering (`apps/resumes/rendering/`, framework-free, strict mypy) | Done: ResumeDocument contract, Helvetica and Helvetica-Bold AFM widths, WinAnsi mapping with lost-character reporting, deterministic single-column layout with page breaks that keep headings with their next line, `fit` (10.5 to 10 pt, 0.7 to 0.5 in), PDF 1.4 writer (standard fonts, `Tj` text, link annotations, info dictionary), DOCX writer (`zipfile`), plain text |
+| Tailoring core (`apps/resumes/tailoring/`, framework-free, strict mypy) | Done: master document from verified facts, job keywords (Phase 3 required/preferred split), deterministic operations with reasons, `reuse_original` decision, rephrase validator, nine quality gates |
+| Models | Done: `ResumeGeneration`, `ResumeChange`; `Resume.kind` and `Resume.job`; `AgentSettings.max_tailored_resumes`. The quality report is a JSON column (see [database-design.md](database-design.md#phase-4-resume-tailoring)). |
+| API | Done: master document and export, tailor (Celery task on queue `agents`), generations list/detail/delete, revert/restore, accept (tailored `ResumeVersion` with the PDF in storage), export PDF/DOCX; audit records |
+| Orchestrator | Done: stage `customizing_resumes`, outcome `tailor_resumes`, `resume_selection` and `tailor_resume:N` tasks, `resume_tailoring` agent, `documents.write_draft` and `documents.read` tools, QA document checks, report `documents` |
+| Tests | Unit tests for metrics, wrapping, pagination, fit minimums, PDF (pypdf) and DOCX (Phase 0 extractor) round trips, master builder, keywords, every operation, the decision, the validator, and every gate's pass and fail case; API tests for Scenarios D and E, page-limit removals, injected and benign fake LLMs, revert/restore, accept (storage, upload untouched, no fact import), blocked accept, idempotency, exports, isolation, unverified email, routing, export and deletion, and the orchestrator |
+| Not done | A real Gemini rephrasing call (no network in the build sandbox); summary rephrasing (`summary_rephrased` is reserved); fonts beyond Helvetica (non-WinAnsi text is replaced and blocks the ATS gate); an LLM meaning checker for rewrites (the design's "LLM checker" in the factual-accuracy gate is replaced by the stricter deterministic validator); a sweeper for generations left `running` by a crashed worker; the evaluation dataset for resume factuality |
+
+Original plan:
 
 - Resume selection (reuse when it fits), tailoring agent, claim-to-fact linking, all resume gates, diff view, PDF and DOCX rendering with page count, version history and restore.
 

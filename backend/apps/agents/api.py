@@ -41,6 +41,8 @@ class SettingsSerializer(serializers.Serializer):
     llm_explanations_enabled = serializers.BooleanField()
     daily_token_budget = serializers.IntegerField(min_value=0, max_value=10_000_000)
     concurrency = serializers.IntegerField(min_value=1, max_value=8)
+    # Optional so clients written before Phase 4 can still PUT the full body they know.
+    max_tailored_resumes = serializers.IntegerField(min_value=0, max_value=10, required=False)
 
 
 class AfterSerializer(serializers.Serializer):

@@ -26,7 +26,7 @@ from apps.profiles.services import import_extracted_facts
 
 from .extraction import EXTRACTOR_VERSION, ExtractionError, FileValidationError, process_resume
 from .extraction.file_validation import detect_resume_file
-from .models import ExtractionStatus, Resume, ResumeVersion, ScanStatus
+from .models import ExtractionStatus, Resume, ResumeKind, ResumeVersion, ScanStatus, VersionKind
 from .scanning import ScanUnavailable, scan_bytes
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,11 @@ def upload_resume(user: Any, *, data: bytes, filename: str, resume_id: Any = Non
         raise DomainError(exc.code, str(exc), status_code=status.HTTP_422_UNPROCESSABLE_ENTITY) from exc
 
     digest = hashlib.sha256(data).hexdigest()
-    duplicate = ResumeVersion.objects.for_user(user).filter(sha256=digest, resume__deleted_at__isnull=True).first()
+    duplicate = (
+        ResumeVersion.objects.for_user(user)
+        .filter(sha256=digest, resume__deleted_at__isnull=True, kind=VersionKind.ORIGINAL_UPLOAD)
+        .first()
+    )
     if duplicate is not None:
         return duplicate, False
 
@@ -93,6 +97,12 @@ def upload_resume(user: Any, *, data: bytes, filename: str, resume_id: Any = Non
         with transaction.atomic():
             if resume_id is not None:
                 resume = Resume.objects.select_for_update().get(pk=get_resume(user, resume_id).pk)
+                if resume.kind == ResumeKind.TAILORED:
+                    raise DomainError(
+                        "tailored_resume",
+                        "Tailored resumes only hold generated versions. Upload the file as a new resume.",
+                        status_code=409,
+                    )
                 number = (
                     resume.versions.order_by("-version_number").values_list("version_number", flat=True).first() or 0
                 ) + 1
@@ -129,6 +139,10 @@ def _enqueue_extraction(version_id: Any) -> None:
 
 def request_reextraction(user: Any, version_id: Any) -> ResumeVersion:
     version = get_version(user, version_id)
+    if version.kind == VersionKind.TAILORED:
+        raise DomainError(
+            "not_extractable", "Tailored resumes are generated from your facts, not extracted.", status_code=409
+        )
     if version.extraction_status == ExtractionStatus.PROCESSING:
         raise DomainError("extraction_in_progress", "Extraction is already running.", status_code=409)
     version.extraction_status, version.extraction_error_code, version.extraction_attempts = (
@@ -146,6 +160,9 @@ def run_extraction(version_id: Any) -> None:
     with transaction.atomic():
         version = ResumeVersion.objects.select_for_update().select_related("owner").filter(pk=version_id).first()
         if version is None or version.extraction_status in (ExtractionStatus.COMPLETED, ExtractionStatus.PROCESSING):
+            return
+        if version.kind == VersionKind.TAILORED:
+            # Generated from verified facts: never extracted and never imported back as facts.
             return
         version.extraction_status = ExtractionStatus.PROCESSING
         version.extraction_attempts += 1
@@ -193,6 +210,10 @@ def _fail(version: ResumeVersion, code: str, *, status: str = ExtractionStatus.F
 @transaction.atomic
 def update_resume(user: Any, resume_id: Any, *, title: str | None = None, is_master: bool | None = None) -> Resume:
     resume = get_resume(user, resume_id)
+    if is_master and resume.kind == ResumeKind.TAILORED:
+        raise DomainError(
+            "cannot_be_master", "A tailored resume cannot be the master resume.", status_code=status.HTTP_409_CONFLICT
+        )
     if title is not None:
         resume.title = title
     if is_master:
