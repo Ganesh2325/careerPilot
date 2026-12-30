@@ -7,8 +7,9 @@ An AI job-application workspace. One orchestrator agent takes a plain-language r
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Design docs; framework-independent resume extraction core | Done |
-| 1 | Django API: auth, consent, uploads, extraction, profile review, preferences, dashboard, privacy | Backend done; Next.js frontend not started |
-| 2–7 | Job discovery, orchestration, tailoring, applications, extension, advanced agents | Planned |
+| 1 | Auth, consent, uploads, extraction, profile review, preferences, dashboard, privacy | Backend tested; frontend written and type-checked, not yet built |
+| 2 | Job discovery: Greenhouse, Lever, link import, manual entry, deduplication, freshness | Backend tested; frontend written and type-checked, not yet built |
+| 3–7 | Orchestration, tailoring, applications, extension, advanced agents | Planned |
 
 See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for details.
 
@@ -31,7 +32,11 @@ See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for details
 - **Privacy:** consent records, full data export, account deletion, personal audit log.
 - **Operations:** dashboard summary from real data, liveness and readiness checks, OpenAPI docs at `/api/v1/docs/`, JSON logs with request IDs and secret redaction.
 
-Guides: [local development](docs/local-development.md), [API reference](docs/api-reference.md), [database design](docs/database-design.md).
+- **Job discovery (Phase 2):** public Greenhouse and Lever job boards, job-link import (JSON-LD), manual entry, labeled demo data; exact and probable duplicate detection with provenance; posting date kept separate from discovery date; searches where one failing source doesn't stop the rest.
+
+`frontend/` holds the Next.js screens for Phases 1 and 2: landing page, sign-in flows, onboarding, resume studio, profile review, preferences, dashboard, job discovery, integrations, and settings.
+
+Guides: [local development](docs/local-development.md), [API reference](docs/api-reference.md), [database design](docs/database-design.md), [integrations](docs/integrations.md), [frontend](docs/frontend.md).
 
 ## Running the checks
 
@@ -46,10 +51,11 @@ pytest
 ## Repository layout
 
 ```
-backend/          Django project (config/), domain apps (apps/), shared helpers (common/), tests
+backend/          Django project (config/), domain apps (apps/), connectors/, shared helpers (common/), tests
+frontend/         Next.js App Router app (app/, components/, hooks/, lib/, tests/unit/)
 docs/             Design documents and guides
 infrastructure/   Dockerfile, smoke-test script, proposed CI workflow (ci/)
 docker-compose.yml, .env.example
 ```
 
-`frontend/` and `browser-extension/` arrive in later work.
+`frontend/` is the Next.js app (see [frontend/README.md](frontend/README.md) and [docs/frontend.md](docs/frontend.md)). `browser-extension/` arrives in Phase 6.

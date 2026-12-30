@@ -1,0 +1,79 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+
+import * as profile from "@/lib/api/profile";
+import { queryKeys } from "@/lib/query-keys";
+import type { FactType } from "@/lib/types";
+
+/** Facts feed the dashboard counts and the profile version; refresh all three together. */
+export function invalidateFactData(qc: QueryClient): Promise<void> {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.facts }),
+    qc.invalidateQueries({ queryKey: queryKeys.profileVersions }),
+    qc.invalidateQueries({ queryKey: queryKeys.profile, exact: true }),
+    qc.invalidateQueries({ queryKey: queryKeys.dashboard }),
+  ]).then(() => undefined);
+}
+
+export function useProfile() {
+  return useQuery({ queryKey: queryKeys.profile, queryFn: profile.getProfile });
+}
+
+export function useUpdateProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: profile.updateProfile,
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.profile, data);
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+export function useSaveOnboarding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: profile.saveOnboarding,
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.profile, data);
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+}
+
+export function useFacts() {
+  return useQuery({ queryKey: queryKeys.facts, queryFn: () => profile.listAllFacts() });
+}
+
+export function useCreateFact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ factType, payload }: { factType: FactType; payload: Record<string, unknown> }) =>
+      profile.createFact(factType, payload),
+    onSuccess: () => invalidateFactData(qc),
+  });
+}
+
+export function useUpdateFact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
+      profile.updateFact(id, payload),
+    onSuccess: () => invalidateFactData(qc),
+  });
+}
+
+export function useDeleteFact() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: profile.deleteFact, onSuccess: () => invalidateFactData(qc) });
+}
+
+export function useReviewFacts() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: profile.reviewFacts, onSuccess: () => invalidateFactData(qc) });
+}
+
+export function useProfileVersions() {
+  return useQuery({ queryKey: queryKeys.profileVersions, queryFn: () => profile.listProfileVersions(1) });
+}

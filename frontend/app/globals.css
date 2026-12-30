@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+/* Class-based dark mode (tailwindcss.com/docs/dark-mode, "Toggling dark mode manually"). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Text/background pairs are chosen for WCAG AA (4.5:1) or better:
+ * foreground on background, muted-foreground on background and on muted,
+ * primary-foreground on primary, and each status color on background.
+ */
+:root {
+  --background: #ffffff;
+  --foreground: #0b1220;
+  --card: #ffffff;
+  --card-foreground: #0b1220;
+  --muted: #f4f5f8;
+  --muted-foreground: #4a5263;
+  --subtle: #fafbfc;
+  --border: #e2e5eb;
+  --input: #cfd4dd;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-foreground: #ffffff;
+  --accent: #eef0ff;
+  --accent-foreground: #3730a3;
+  --ring: #6366f1;
+  --success: #047857;
+  --success-soft: #ecfdf5;
+  --warning: #92400e;
+  --warning-soft: #fffbeb;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --info: #1d4ed8;
+  --info-soft: #eff6ff;
+  --overlay: rgb(11 18 32 / 0.45);
+  --highlight: #fef3c7;
+}
+
+.dark {
+  --background: #0a0e16;
+  --foreground: #e7e9ef;
+  --card: #10151f;
+  --card-foreground: #e7e9ef;
+  --muted: #161c28;
+  --muted-foreground: #a4acbd;
+  --subtle: #0d121b;
+  --border: #242b3a;
+  --input: #323b4e;
+  --primary: #8b93ff;
+  --primary-hover: #a5abff;
+  --primary-foreground: #0a0e16;
+  --accent: #1b2142;
+  --accent-foreground: #c9cfff;
+  --ring: #8b93ff;
+  --success: #34d399;
+  --success-soft: #0e2620;
+  --warning: #fbbf24;
+  --warning-soft: #2a210c;
+  --danger: #f87171;
+  --danger-soft: #2b1416;
+  --info: #7cb3ff;
+  --info-soft: #0f1d35;
+  --overlay: rgb(0 0 0 / 0.6);
+  --highlight: #3b3110;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle: var(--subtle);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-overlay: var(--overlay);
+  --color-highlight: var(--highlight);
+  --font-sans:
+    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  dialog::backdrop {
+    background-color: var(--overlay);
+  }
+
+  summary {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
