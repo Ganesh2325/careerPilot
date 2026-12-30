@@ -1,0 +1,32 @@
+{
+  "jobs": [
+    {
+      "id": 4011001,
+      "internal_job_id": 9011001,
+      "title": "Senior Backend Engineer (Remote)",
+      "updated_at": "2026-12-28T10:00:00-05:00",
+      "first_published": "2026-12-27T09:30:00Z",
+      "requisition_id": "BE-12",
+      "location": {"name": "Remote - India"},
+      "absolute_url": "https://boards.greenhouse.io/exampleco/jobs/4011001",
+      "language": "en",
+      "metadata": null,
+      "content": "&lt;p&gt;Build &lt;strong&gt;Python&lt;/strong&gt; and Django APIs.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3-5 years of experience&lt;/li&gt;&lt;li&gt;PostgreSQL&lt;/li&gt;&lt;/ul&gt;&lt;script&gt;alert('x')&lt;/script&gt;",
+      "departments": [{"id": 1, "name": "Engineering", "parent_id": null, "child_ids": []}],
+      "offices": [{"id": 2, "name": "India", "location": "India", "parent_id": null, "child_ids": []}]
+    },
+    {
+      "id": 4011002,
+      "internal_job_id": 9011002,
+      "title": "Product Designer",
+      "updated_at": "2026-12-01T10:00:00-05:00",
+      "requisition_id": "PD-3",
+      "location": {"name": "Pune, India"},
+      "absolute_url": "https://exampleco.example/careers?gh_jid=4011002",
+      "language": "en",
+      "metadata": null,
+      "content": "&lt;p&gt;Design flows in Figma.&lt;/p&gt;"
+    }
+  ],
+  "meta": {"total": 2}
+}

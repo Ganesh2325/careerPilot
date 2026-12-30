@@ -35,6 +35,13 @@ def _rows(queryset: Any, exclude: tuple[str, ...] = ()) -> list[dict[str, Any]]:
 
 
 def collect_user_data(user: User) -> dict[str, Any]:
+    from apps.jobs.models import (
+        JobBoardSubscription,
+        JobDeduplicationRecord,
+        JobListing,
+        JobSearchRun,
+        JobSourceReference,
+    )
     from apps.preferences.models import CareerSearchProfile, CompanyPreference, UserAutomationPermission
     from apps.profiles.models import CandidateProfile, ProfileVersion, VerifiedProfessionalFact
     from apps.resumes.models import Resume, ResumeVersion
@@ -51,6 +58,11 @@ def collect_user_data(user: User) -> dict[str, Any]:
         "search_profiles": _rows(CareerSearchProfile.objects.filter(owner=user), exclude=("owner",)),
         "company_preferences": _rows(CompanyPreference.objects.filter(owner=user), exclude=("owner",)),
         "automation_permissions": _rows(UserAutomationPermission.objects.filter(owner=user), exclude=("owner",)),
+        "job_board_subscriptions": _rows(JobBoardSubscription.objects.filter(owner=user), exclude=("owner",)),
+        "job_listings": _rows(JobListing.objects.filter(owner=user), exclude=("owner",)),
+        "job_source_references": _rows(JobSourceReference.objects.filter(owner=user), exclude=("owner",)),
+        "job_deduplication_records": _rows(JobDeduplicationRecord.objects.filter(owner=user), exclude=("owner",)),
+        "job_search_runs": _rows(JobSearchRun.objects.filter(owner=user), exclude=("owner",)),
         "audit_log": _rows(AuditLog.objects.filter(actor=user), exclude=("actor",)),
     }
 

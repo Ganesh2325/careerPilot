@@ -1,0 +1,79 @@
+# Integrations: Job Sources
+
+Status: Phase 2. Reviewed 2026-12-30.
+
+Each job source has its own adapter under `backend/connectors/job_sources/`. An adapter can only be enabled when its `permission_status` is `permitted` or `permitted_with_conditions`; the registry (`registry.py`) checks this when the adapter is registered and again on every lookup. The current status of each source is also served at `GET /api/v1/jobs/sources/`.
+
+This page records, per source, how we access it, what the provider's documentation says about that access, the limits we apply, and what we keep. It is an engineering review, not legal advice. Each vendor's general terms of service were not reviewed by counsel; that review is still needed before launch.
+
+## Summary
+
+| Source key | Access method | Permission status | Our rate limit | Enabled |
+|---|---|---|---|---|
+| `greenhouse` | Public Job Board API, GET only | `permitted_with_conditions` | 30 requests/min (all users combined) | Yes |
+| `lever` | Public Postings API, GET only | `permitted_with_conditions` | 30 requests/min | Yes |
+| `ashby` | Public job posting API, GET only | `pending_review` | 30 requests/min (when enabled) | **No** |
+| `user_url` | One fetch of a page the user pasted; schema.org `JobPosting` JSON-LD only | `permitted` | 30 requests/min, plus 60 imports/hour per user | Yes |
+| `manual` | Typed in by the user; nothing fetched | `permitted` | n/a | Yes |
+| `mock` | Built-in **fictional demo data**; nothing fetched | `permitted` | n/a | Only when `JOB_SOURCES_ENABLE_MOCK` is true (default: `DEBUG`; always in tests) |
+
+## Shared rules for every fetching adapter
+
+- **One HTTP client** (`backend/connectors/http.py`). Every URL and every redirect hop (at most 3) is checked with `common/security/url_safety.py`: http/https only, ports 80 and 443, no credentials in the URL, and every resolved address must be public. The connection is made to the address that was validated, so a second DNS answer cannot point the request at a private network. ATS adapters require https. Timeout 15 seconds, responses capped at 3 MB, `Accept-Encoding: identity`.
+- **User-Agent:** `CareerPilotBot/0.1 (+https://github.com/Ganesh2325/careerPilot)`, configurable with `JOB_SOURCES_USER_AGENT`. It should point at a contact page before production.
+- **Rate limits:** a token bucket per source in the Django cache (`apps/jobs/rate_limit.py`; Redis in production). The bucket is shared by all users because the limit protects the provider. When the bucket is empty the request is not sent and the source is reported as `rate_limited`.
+- **Failure policy:** errors are classified as `source_unavailable` (network, timeout, HTTP 5xx; retryable), `rate_limited` (HTTP 429 or our own bucket; retryable), `not_found` (HTTP 404/410), or `invalid_response` (unexpected JSON). In a search run each source, and each board within a source, runs in its own `try`/`except`. One failing source does not stop the others: the run ends `completed_with_errors`, and the failure is stored on the run with its code and message (Scenario I). A run where every attempted source failed ends `failed`. Failed sources are not retried automatically inside a run; the user can start a new run.
+- **Verification:** `POST /jobs/{id}/verify/` asks the source again. Open: status `active`, `last_verified_at` updated. Gone (404/410, or JSON-LD `validThrough` in the past): status `closed`. Network failure: status unchanged, `last_accessed_at` and `last_access_error` recorded.
+- **Data kept** (per user, see [database-design.md](database-design.md)): title, company, location, work mode, employment type, experience and salary only when stated, skills found in the text, the description as **plain text** (HTML is converted with the standard-library parser; scripts and styles are dropped; raw HTML is never stored), apply and source URLs, the posting date only when the source states it, and our own discovery, verification, and access times. From the source payload we keep only a SHA-256 hash, used to detect edits. Job descriptions are untrusted text: they are rendered as text and, from Phase 3, passed to models only inside untrusted-content blocks.
+- **Never:** no login automation, no CAPTCHA solving, no anti-bot evasion, no submission of applications through these APIs, no scraping of HTML pages beyond reading a page's JSON-LD block when the user asks to import that page.
+- **Retention:** [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md) proposes 180 days after last verification. Listings are marked `stale` after 7 days without verification (Celery beat task `mark-stale-job-listings`). The 180-day purge job is not implemented yet.
+
+## Greenhouse (`greenhouse`)
+
+- **Endpoints used:** `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true` (list) and `GET .../jobs/{id}?pay_transparency=true` (one job, used for verification and link imports).
+- **Docs:** [Job Board API](https://developers.greenhouse.io/job-board.html). The page itself returned HTTP 403 to the build environment, so the review used the same documentation from its official source repository, [grnhse/greenhouse-api-docs](https://github.com/grnhse/greenhouse-api-docs) (`source/includes/job-board/_introduction.md` and `_jobs.md`), read on 2026-12-30.
+- **What the docs say** (paraphrased): the Job Board API exposes a company's published jobs, offices, and departments as JSON so customers can build their own careers pages. GET endpoints need no authentication; only the application-submission POST needs an API key. Requests may be rate limited for security and traffic reasons; no number is published. The `content` field is HTML that is entity-encoded, and `first_published` is the publication date on the single-job endpoint. Content was rephrased for compliance with licensing restrictions.
+- **Terms reviewed:** no separate terms-of-use page for the Job Board API was found in the docs. The documentation describes the data as public and does not restrict read access. `terms_url` is left empty for that reason.
+- **Conditions we operate under:** read-only GET of published posts, only for boards the user adds explicitly (`/jobs/board-subscriptions/`); no application submission; 30 requests per minute across all users; descriptive User-Agent; stop and report `rate_limited` on HTTP 429; users apply through the original `absolute_url`.
+- **Field mapping:** `id` → external id `{board}/{id}`; `title`; `location.name`; `content` (unescaped once, then converted to text); `absolute_url` → apply and source URL; `first_published` → `posted_at` (when absent, the posting date is unknown; `updated_at` is an edit time and is never used); `pay_input_ranges` → salary text without a period, because Greenhouse does not state one. The company name comes from the single-job response or from the name the user gave the subscription.
+- **Dedup:** job URLs on `boards.greenhouse.io`, `job-boards.greenhouse.io` (and EU hosts), the embed URL, and company sites with `?gh_jid=` all map to the same ATS id `greenhouse:{id}`.
+
+## Lever (`lever`)
+
+- **Endpoints used:** `GET https://api.lever.co/v0/postings/{site}?mode=json` (list) and `GET .../v0/postings/{site}/{posting_id}?mode=json` (one posting).
+- **Docs:** [lever/postings-api README](https://github.com/lever/postings-api), read on 2026-12-30 through the GitHub API (the web page returned 403 to the build environment).
+- **What the docs say** (paraphrased): the Postings API is meant for building job sites; postings in the `published` state are publicly viewable and Lever notes they may be scraped by third parties; other postings are hidden. The API is https only. Applying through the API needs a key and is rate limited (2 POSTs per second); Lever recommends sending candidates to its hosted application form. Content was rephrased for compliance with licensing restrictions.
+- **Terms reviewed:** the README is the published usage statement for this API; no separate API terms page was found. `terms_url` is left empty.
+- **Conditions we operate under:** the same as Greenhouse: GET only, user-added sites only, no application POSTs, users apply via `applyUrl`, 30 requests per minute.
+- **Field mapping:** `id` → `{site}/{id}`; `text` → title; `categories.location`; `categories.commitment` → employment type; `description` + `lists` + `additional` → description; `hostedUrl` → source URL; `applyUrl` → apply URL; `workplaceType` (`remote`, `hybrid`, `on-site`) → work mode; `salaryRange` (`currency`, `interval`, `min`, `max`) or `salaryDescriptionPlain` → salary text.
+- **Posting date:** `createdAt` (milliseconds) is returned by the API but is **not in the documented field table**. We use it as `posted_at` because it is the only date the source states, and we record that choice here. If Lever removes it, `posted_at` becomes unknown; it is never replaced by our discovery time.
+- **Not supported yet:** EU-hosted sites (`api.eu.lever.co`).
+
+## Ashby (`ashby`) — pending review, not enabled
+
+- **Endpoint (implemented, disabled):** `GET https://api.ashbyhq.com/posting-api/job-board/{board}?includeCompensation=true`.
+- **Docs:** [Ashby Job Postings API](https://developers.ashbyhq.com/docs/public-job-posting-api). The page returned HTTP 403 to the build environment on 2026-12-30. Only its search-result summary was visible, which confirms that the API returns an organization's published postings for use on a careers page and that `includeCompensation=true` adds compensation data.
+- **Why pending:** the field names (`jobs[].id`, `title`, `location`, `workplaceType`, `isRemote`, `isListed`, `publishedAt`, `jobUrl`, `applyUrl`, `descriptionHtml`, `compensation.compensationTierSummary`) come from third-party write-ups, not from the official page, and no usage terms were read. The registry therefore refuses to enable the adapter; it appears in `/jobs/sources/` with `available: false`, and board subscriptions for it are rejected.
+- **To enable:** read the official page, confirm the field names and any usage conditions, update `connectors/job_sources/ashby.py` and this section, and change `permission_status`.
+
+## Link import (`user_url`)
+
+- **Access method:** when the user pastes a link (`POST /jobs/import-url/`), the server first validates it (SSRF policy above). If it is a Greenhouse or Lever job URL and that adapter is enabled, the provider's API is used instead of the page. Otherwise the page is fetched once and only `<script type="application/ld+json">` blocks are read for a schema.org [`JobPosting`](https://schema.org/JobPosting). No other HTML is parsed. If there is none, the API answers `422 no_job_found` and the user can add the job manually.
+- **Permission basis:** a single fetch made on the user's explicit request, like opening the page in a browser. JSON-LD `JobPosting` markup is published by sites specifically so that job search tools can read it. Individual sites' terms vary and were not reviewed one by one. `robots.txt` is not consulted for these one-off user fetches; this is an open question for the counsel review.
+- **Limits:** 60 imports per hour per user (`THROTTLE_JOBS_IMPORT`), 30 page fetches per minute overall. A link that already matches a stored listing (same canonical URL or ATS id) is answered from the database without fetching.
+- **Field mapping:** `title`, `hiringOrganization.name`, `jobLocation.address` (locality, region, country), `description`, `datePosted` → `posted_at`, `validThrough` (used by verification), `employmentType`, `jobLocationType: TELECOMMUTE` → remote, `baseSalary` → salary text, `identifier.value` → part of the external id.
+
+## Manual entry (`manual`)
+
+Jobs typed in by the user (`POST /jobs/manual/`). Nothing is fetched. Status starts as `unknown` and `last_verified_at` is empty. Verification fetches the apply link, if there is one, through the link-import adapter.
+
+## Demo data (`mock`)
+
+`connectors/job_sources/mock.py` returns ten **fictional** jobs at invented companies (for example "Northwind Demo Labs" and "Contoso Demo Systems"). Every description starts with "Demo data: this is a fictional job posting used for testing and demos. The company is not real." Links point at `example.com`. The source is named "Demo data (fictional jobs)" and every job from it carries `source.is_mock: true` in the API, so the UI can label it. Posting dates are relative to the time of the search so freshness filters can be demonstrated; one job deliberately has no posting date, and two are a deliberate probable-duplicate pair. The adapter is enabled only when `JOB_SOURCES_ENABLE_MOCK` is true (default `DEBUG`; always true in the test settings).
+
+## Adding a source
+
+1. Read the provider's current documentation and terms; record the review here (access method, docs and terms links, date, what they allow, rate limit, failure policy, data kept).
+2. Add one module under `connectors/job_sources/` implementing `JobSourceAdapter`, with fictional fixtures under `backend/tests/fixtures/job_sources/` and unit tests that use the fake transport.
+3. Set `permission_status` from the review. Only `permitted` and `permitted_with_conditions` can be enabled.
+4. Register it in `build_registry` and `ALL_METADATA`.

@@ -1,0 +1,16 @@
+{
+  "id": 4011001,
+  "title": "Senior Backend Engineer (Remote)",
+  "company_name": "ExampleCo",
+  "first_published": "2026-12-27T09:30:00Z",
+  "updated_at": "2026-12-28T10:00:00-05:00",
+  "requisition_id": "BE-12",
+  "location": {"name": "Remote - India"},
+  "content": "&lt;p&gt;Build Python and Django APIs.&lt;/p&gt;",
+  "absolute_url": "https://boards.greenhouse.io/exampleco/jobs/4011001",
+  "language": "en",
+  "internal_job_id": 9011001,
+  "pay_input_ranges": [
+    {"min_cents": 250000000, "max_cents": 350000000, "currency_type": "INR", "title": "India", "blurb": "Range"}
+  ]
+}

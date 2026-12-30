@@ -9,6 +9,7 @@ from django.db.models import Count
 from apps.accounts.models import ConsentPurpose
 from apps.accounts.services import has_consent
 from apps.audit.models import AuditLog
+from apps.jobs.models import JobListing, UserState
 from apps.preferences.models import CareerSearchProfile
 from apps.profiles.models import FactStatus, VerifiedProfessionalFact
 from apps.profiles.services import get_profile
@@ -44,6 +45,11 @@ ACTIVITY_LABELS = {
     "privacy.consent_granted": "Consent given",
     "privacy.consent_withdrawn": "Consent withdrawn",
     "privacy.export_requested": "Data export requested",
+    "jobs.search_started": "Job search started",
+    "jobs.manual_created": "Job added manually",
+    "jobs.imported_from_url": "Job imported from a link",
+    "jobs.saved": "Job saved",
+    "jobs.rejected": "Job rejected",
 }
 
 
@@ -57,6 +63,7 @@ def build_summary(user: Any) -> dict[str, Any]:
         ResumeVersion.objects.for_user(user).filter(resume__deleted_at__isnull=True).order_by("-created_at").first()
     )
     search_profiles = CareerSearchProfile.objects.for_user(user).filter(is_active=True).count()
+    jobs_discovered = JobListing.objects.for_user(user).exclude(user_state=UserState.REJECTED).count()
 
     actions: list[dict[str, str]] = []
     if not user.is_email_verified:
@@ -83,6 +90,8 @@ def build_summary(user: Any) -> dict[str, Any]:
         actions.append(
             {"code": "set_preferences", "title": "Set your target roles and locations", "href": "/profile/preferences"}
         )
+    elif not JobListing.objects.for_user(user).exists():
+        actions.append({"code": "run_job_search", "title": "Run your first job search", "href": "/jobs"})
     if profile.onboarding_completed_at is None:
         actions.append({"code": "finish_onboarding", "title": "Finish onboarding", "href": "/onboarding"})
 
@@ -102,7 +111,11 @@ def build_summary(user: Any) -> dict[str, Any]:
         "facts": {status: fact_counts.get(status, 0) for status in FactStatus.values},
         "search_profiles": search_profiles,
         "pipeline": {
-            name: {"value": None, "tracked": False, "available_in_phase": phase}
+            name: (
+                {"value": jobs_discovered, "tracked": True, "available_in_phase": phase}
+                if name == "jobs_discovered"
+                else {"value": None, "tracked": False, "available_in_phase": phase}
+            )
             for name, phase in PIPELINE_METRICS.items()
         },
         "next_actions": actions,

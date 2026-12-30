@@ -17,7 +17,8 @@ def test_new_user_dashboard_shows_next_actions_and_untracked_metrics(make_user) 
     summary = client.get("/api/v1/dashboard/summary/").json()
     codes = [a["code"] for a in summary["next_actions"]]
     assert codes == ["verify_email", "upload_resume", "set_preferences", "finish_onboarding"]
-    assert summary["pipeline"]["jobs_discovered"] == {"value": None, "tracked": False, "available_in_phase": 2}
+    assert summary["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True, "available_in_phase": 2}
+    assert summary["pipeline"]["shortlisted"] == {"value": None, "tracked": False, "available_in_phase": 3}
     assert summary["resumes"] == {"count": 0, "latest_extraction_status": None}
 
 
@@ -89,7 +90,10 @@ def test_scenario_a_new_user_end_to_end(anon: APIClient) -> None:
     client.patch("/api/v1/profile/onboarding/", {"completed": True}, format="json")
 
     summary = client.get("/api/v1/dashboard/summary/").json()
-    assert summary["next_actions"] == []
+    # Preferences are set but no jobs exist yet, so the only remaining step is the first search.
+    assert summary["next_actions"] == [
+        {"code": "run_job_search", "title": "Run your first job search", "href": "/jobs"}
+    ]
     assert summary["facts"]["verified"] == len(pending)
     assert summary["facts"]["unverified"] == 0
     assert summary["profile"]["onboarding_completed"] is True

@@ -30,6 +30,9 @@ REST_FRAMEWORK = {
         "auth_register": "1000/min",
         "auth_email": "1000/min",
         "upload": "1000/min",
+        "jobs_search": "1000/min",
+        "jobs_import": "1000/min",
     },
 }
+JOB_SOURCES_ENABLE_MOCK = True
 LOGGING = {"version": 1, "disable_existing_loggers": False}

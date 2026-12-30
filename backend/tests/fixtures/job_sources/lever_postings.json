@@ -1,0 +1,29 @@
+[
+  {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "text": "Java Developer",
+    "categories": {"location": "Bengaluru", "commitment": "Full-time", "team": "Platform", "department": "Engineering", "allLocations": ["Bengaluru"]},
+    "country": "IN",
+    "createdAt": 1798286400000,
+    "description": "<div>Work on Java and Spring Boot services.</div>",
+    "descriptionPlain": "Work on Java and Spring Boot services.",
+    "lists": [{"text": "Requirements", "content": "<li>2+ years of experience</li><li>Kafka</li>"}],
+    "additional": "<div>We offer health insurance.</div>",
+    "additionalPlain": "We offer health insurance.",
+    "hostedUrl": "https://jobs.lever.co/examplelabs/11111111-2222-4333-8444-555555555555",
+    "applyUrl": "https://jobs.lever.co/examplelabs/11111111-2222-4333-8444-555555555555/apply",
+    "workplaceType": "hybrid",
+    "salaryRange": {"currency": "INR", "interval": "per-year-salary", "min": 1200000, "max": 1800000}
+  },
+  {
+    "id": "66666666-7777-4888-9999-000000000000",
+    "text": "Support Engineer",
+    "categories": {"location": "Remote", "commitment": "Contract"},
+    "description": "<p>Help customers.</p>",
+    "lists": [],
+    "additional": "",
+    "hostedUrl": "https://jobs.lever.co/examplelabs/66666666-7777-4888-9999-000000000000",
+    "applyUrl": "https://jobs.lever.co/examplelabs/66666666-7777-4888-9999-000000000000/apply",
+    "workplaceType": "remote"
+  }
+]

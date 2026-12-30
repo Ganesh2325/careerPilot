@@ -1,5 +1,5 @@
 # Local development stack. Copy .env.example to .env first.
-# Frontend service is added with the Next.js app.
+# App: http://localhost:3000 (Next.js proxies /api/v1 to the api service).
 x-backend: &backend
   build:
     context: .
@@ -7,6 +7,7 @@ x-backend: &backend
   env_file: .env
   environment:
     DJANGO_SETTINGS_MODULE: config.settings.base
+    DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,api
     DATABASE_URL: postgres://careerpilot:careerpilot@postgres:5432/careerpilot
     REDIS_URL: redis://redis:6379/0
     CELERY_BROKER_URL: redis://redis:6379/1
@@ -85,6 +86,18 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  frontend:
+    image: node:24-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --hostname 0.0.0.0 --port 3000"
+    environment:
+      BACKEND_URL: http://api:8000
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    ports: ["3000:3000"]
+    depends_on: [api]
+
   clamav:
     image: clamav/clamav:stable
     profiles: ["scan"]
@@ -93,3 +106,4 @@ services:
 volumes:
   postgres-data:
   minio-data:
+  frontend-node-modules:

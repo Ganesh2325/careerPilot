@@ -17,8 +17,8 @@ Each phase ends with a working, tested vertical slice. A phase is complete only 
 | Phase | Goal | Acceptance check | Status |
 |---|---|---|---|
 | 0 | Design docs and framework-independent core | Docs reviewed; pure-Python resume extraction tested | **Done** |
-| 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | **Backend done**; frontend blocked (no npm access in the build sandbox) |
-| 2 | Job discovery engine | Jobs discovered from at least two permitted methods, with provenance, filters, and deduplication | Not started |
+| 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | **Done in code**: backend tested; frontend written and type-checked, not yet built or rendered (no npm access in the build sandbox) |
+| 2 | Job discovery engine | Jobs discovered from at least two permitted methods, with provenance, filters, and deduplication | **Backend done** (Greenhouse, Lever, link import, manual entry, demo data); Ashby pending review; frontend screens written and type-checked, not yet rendered |
 | 3 | Multi-agent system | One natural-language request runs a real workflow with live agent status | Not started |
 | 4 | Resume tailoring | Truthful job-specific resume with explained changes; original reused when it fits | Not started |
 | 5 | Application preparation | Complete package reviewed and approved per application; tracked status | Not started |
@@ -40,10 +40,10 @@ Status as of the Phase 1 backend delivery:
 | Item | Status |
 |---|---|
 | Backend items 1–9 | Done, except Google OAuth sign-in (needs OAuth client credentials) |
-| Frontend items 1–7 | Not started: npm registry unreachable from the build sandbox |
+| Frontend items 1–7 | Written: landing, auth, app shell, 9-step onboarding, resume studio, profile review, preferences, dashboard, settings. Strict `tsc` passes against real React and TanStack Query types (Next.js types shimmed); 105 unit tests pass. `next build` and rendering not yet run. |
 | Infrastructure 1–2 | Written; Docker Compose not run (no Docker in the build sandbox) |
 | Infrastructure 3 (CI) | Workflow kept in `infrastructure/ci/` until it is added to `.github/workflows/` through a reviewed change |
-| Tests | Backend and Scenario A API flow done; frontend and Playwright tests wait for the frontend |
+| Tests | Backend and Scenario A API flow done; frontend logic unit-tested with `node --test`; component and Playwright tests need `npm install` |
 
 
 Backend
@@ -80,6 +80,24 @@ Tests
 - Playwright: Scenario A end to end.
 
 ## Phase 2: Job discovery engine
+
+Status as of the Phase 2 backend delivery:
+
+| Item | Status |
+|---|---|
+| Models | Done: `JobBoardSubscription`, `JobListing`, `JobSourceReference`, `JobDeduplicationRecord`, `JobSearchRun`. `JobSource` is code (adapter metadata) rather than a table; skills are a JSON field on the listing; saving is `user_state` on the listing instead of a `SavedJob` table. |
+| Adapter interface, registry, permission checks | Done (`backend/connectors/job_sources/`) |
+| Greenhouse, Lever public board APIs | Done, `permitted_with_conditions` after reviewing their docs on 2026-12-30 ([integrations.md](integrations.md)) |
+| Ashby public posting API | Adapter written and tested on fictional data; `pending_review` (official docs page not readable from the build environment), so it cannot be enabled |
+| Link import (JSON-LD `JobPosting`), manual entry, demo data | Done |
+| SSRF-safe HTTP client, per-source token bucket | Done |
+| Canonical URLs, ATS ids, exact and probable duplicates, merge and resolve | Done |
+| Freshness (posted, discovered, verified, accessed), stale marking, verification, repost detection | Done. The 180-day retention purge is not implemented. |
+| Jobs API, search runs as a Celery task, dashboard metric, data export | Done ([api-reference.md](api-reference.md#jobs-apiv1jobs)) |
+| Tests | Unit tests for every pure module and adapter; API tests for filters, decisions, imports, dedup, Scenario I, isolation. No test uses the network. |
+| Not done | Separate `connectors` Celery queue (the Compose worker only consumes `default,extraction`, so job searches use `default`); recovery of runs left `running` by a crashed worker; Lever EU instance; `.env.example` entries for `JOB_SOURCES_*` (file is outside this change). |
+
+Original plan:
 
 - `JobSource`, `JobListing`, `JobSourceReference`, `JobSkill`, `JobSearchRun`, `JobDeduplicationRecord`, `SavedJob`.
 - Adapter interface and registry with permission checks.

@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "apps.profiles",
     "apps.preferences",
     "apps.resumes",
+    "apps.jobs",
     "apps.dashboard",
 ]
 
@@ -139,11 +140,26 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_SOFT_TIME_LIMIT = 120
 CELERY_TASK_TIME_LIMIT = 180
-CELERY_TASK_ROUTES = {"apps.resumes.tasks.*": {"queue": "extraction"}}
+# Unrouted tasks (emails, exports, purges) go to "default", which the worker consumes.
+CELERY_TASK_DEFAULT_QUEUE = "default"
+CELERY_TASK_ROUTES = {
+    "apps.resumes.tasks.*": {"queue": "extraction"},
+    # Named explicitly: unrouted tasks go to Celery's built-in "celery" queue, which the Compose worker
+    # (-Q default,extraction) does not consume. A dedicated "connectors" queue needs a worker change first.
+    "apps.jobs.tasks.*": {"queue": "default"},
+}
 CELERY_BEAT_SCHEDULE = {
     "purge-deleted-resumes": {"task": "apps.resumes.tasks.purge_deleted_resumes", "schedule": 60 * 60 * 6},
     "recover-stuck-extractions": {"task": "apps.resumes.tasks.recover_stuck_extractions", "schedule": 60 * 5},
+    "mark-stale-job-listings": {"task": "apps.jobs.tasks.mark_stale_listings", "schedule": 60 * 60 * 6},
 }
+
+# Job sources (see docs/integrations.md). The mock source serves fictional demo jobs only.
+JOB_SOURCES_ENABLE_MOCK = env_bool("JOB_SOURCES_ENABLE_MOCK", DEBUG)
+JOB_SOURCES_HTTP_TIMEOUT = float(env_int("JOB_SOURCES_HTTP_TIMEOUT", 15))
+JOB_SOURCES_USER_AGENT = env_str(
+    "JOB_SOURCES_USER_AGENT", "CareerPilotBot/0.1 (+https://github.com/Ganesh2325/careerPilot)"
+)
 
 # Email
 EMAIL_BACKEND = env_str("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
@@ -175,6 +191,8 @@ REST_FRAMEWORK = {
         "auth_email": env_str("THROTTLE_AUTH_EMAIL", "5/hour"),
         "auth_refresh": env_str("THROTTLE_AUTH_REFRESH", "30/min"),
         "upload": env_str("THROTTLE_UPLOAD", "20/hour"),
+        "jobs_search": env_str("THROTTLE_JOBS_SEARCH", "30/hour"),
+        "jobs_import": env_str("THROTTLE_JOBS_IMPORT", "60/hour"),
     },
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
 }

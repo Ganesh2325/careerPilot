@@ -1,0 +1,28 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "title": "Data Engineer",
+      "department": "Data",
+      "team": "Platform",
+      "employmentType": "FullTime",
+      "location": "Hyderabad",
+      "isRemote": false,
+      "workplaceType": "Hybrid",
+      "publishedAt": "2026-12-20T08:00:00.000+00:00",
+      "isListed": true,
+      "jobUrl": "https://jobs.ashbyhq.com/examplestudio/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "applyUrl": "https://jobs.ashbyhq.com/examplestudio/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/application",
+      "descriptionHtml": "<p>Build pipelines with Spark and Airflow.</p>",
+      "descriptionPlain": "Build pipelines with Spark and Airflow.",
+      "compensation": {"compensationTierSummary": "$90K – $120K per year"}
+    },
+    {
+      "id": "ffffffff-0000-4111-8222-333333333333",
+      "title": "Hidden Role",
+      "isListed": false,
+      "jobUrl": "https://jobs.ashbyhq.com/examplestudio/ffffffff-0000-4111-8222-333333333333"
+    }
+  ]
+}
