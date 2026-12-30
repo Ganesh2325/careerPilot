@@ -23,7 +23,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
-  { label: "AI Job Assistant", href: "/assistant", icon: "assistant", phase: 3 },
+  { label: "AI Job Assistant", href: "/assistant", icon: "assistant" },
   { label: "Discover Jobs", href: "/jobs", icon: "jobs" },
   { label: "My Applications", href: "/applications", icon: "applications", phase: 5 },
   { label: "Resume Studio", href: "/resumes", icon: "resume" },
@@ -31,7 +31,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Company Intelligence", href: "/companies", icon: "companies", phase: 7 },
   { label: "Recruiter Outreach", href: "/outreach", icon: "outreach", phase: 7 },
   { label: "Interview Preparation", href: "/interviews", icon: "interviews", phase: 7 },
-  { label: "Agent Activity", href: "/agents", icon: "agents", phase: 3 },
+  { label: "Agent Activity", href: "/agents", icon: "agents" },
   { label: "Integrations", href: "/integrations", icon: "integrations" },
   { label: "Settings", href: "/settings", icon: "settings" },
 ];
@@ -44,17 +44,6 @@ export interface UpcomingFeature {
 }
 
 export const UPCOMING_FEATURES = {
-  assistant: {
-    title: "AI Job Assistant",
-    phase: 3,
-    summary:
-      "A conversational assistant that answers questions about your verified profile and discovered jobs, and explains why a role does or does not fit.",
-    bullets: [
-      "Ask about any job and get a fit explanation grounded in your verified facts.",
-      "Match scores for discovered jobs, with the reasons behind each score.",
-      "Suggestions are drafts: nothing is sent or submitted without your approval.",
-    ],
-  },
   applications: {
     title: "My Applications",
     phase: 5,
@@ -90,15 +79,6 @@ export const UPCOMING_FEATURES = {
     bullets: [
       "Likely questions for the role, with answers drawn from your verified experience.",
       "A checklist of what to review before each interview.",
-    ],
-  },
-  agents: {
-    title: "Agent Activity",
-    phase: 3,
-    summary: "A transparent log of what each CareerPilot agent did on your behalf and why.",
-    bullets: [
-      "Every agent step with its inputs, outputs, and the data it used.",
-      "Pause or stop agents at any time.",
     ],
   },
 } as const satisfies Record<string, UpcomingFeature>;

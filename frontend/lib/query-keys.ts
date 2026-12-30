@@ -1,5 +1,5 @@
 // Every TanStack Query key in one place so invalidation stays consistent.
-import type { CompanyKind } from "./types.ts";
+import type { CompanyKind, WorkflowListQuery } from "./types.ts";
 
 export const queryKeys = {
   me: ["auth", "me"] as const,
@@ -20,8 +20,20 @@ export const queryKeys = {
   jobs: ["jobs"] as const,
   jobList: (query: Record<string, unknown>) => ["jobs", "list", query] as const,
   job: (id: string) => ["jobs", "detail", id] as const,
+  jobMatch: (id: string) => ["jobs", "match", id] as const,
   jobSources: ["jobs", "sources"] as const,
   boardSubscriptions: ["jobs", "board-subscriptions"] as const,
   searchRuns: ["jobs", "search-runs"] as const,
   searchRun: (id: string) => ["jobs", "search-runs", id] as const,
+  agent: ["agent"] as const,
+  conversations: ["agent", "conversations"] as const,
+  conversationList: (page: number) => ["agent", "conversations", "list", page] as const,
+  conversation: (id: string) => ["agent", "conversations", "detail", id] as const,
+  workflows: ["agent", "workflows"] as const,
+  workflowList: (query: WorkflowListQuery) => ["agent", "workflows", "list", query] as const,
+  workflow: (id: string) => ["agent", "workflows", "detail", id] as const,
+  activity: ["agent", "activity"] as const,
+  agentDefinitions: ["agent", "definitions"] as const,
+  agentSettings: ["agent", "settings"] as const,
+  usage: (days: number) => ["agent", "usage", days] as const,
 };

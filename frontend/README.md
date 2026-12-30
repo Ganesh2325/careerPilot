@@ -1,8 +1,9 @@
 # CareerPilot web frontend
 
 Next.js 16 (App Router) + React 19 + TanStack Query 5 + Tailwind CSS 4. It covers the Phase 1 screens
-(auth, onboarding, dashboard, Resume Studio, Career Profile, settings) and the Phase 2 job discovery
-screens (Discover Jobs, job detail, integrations).
+(auth, onboarding, dashboard, Resume Studio, Career Profile, settings), the Phase 2 job discovery
+screens (Discover Jobs, job detail, integrations), and the Phase 3 multi-agent screens (AI Job Assistant,
+workflow detail and report, Agent Activity, orchestrator settings, match scores and match reports).
 
 ## Setup
 
@@ -24,6 +25,14 @@ must point at this app (default `http://localhost:3000`) so email links open the
 
 The browser only talks to this app's origin. `next.config.ts` rewrites `/api/v1/:path*` to
 `${BACKEND_URL}/api/v1/:path*/`, keeping Django's trailing slashes (see `docs/frontend.md`).
+
+AI provider keys (for example `GEMINI_API_KEY`) are backend environment variables. The frontend never
+asks for them; without one the backend runs its mock provider and the UI labels results "Demo mode".
+
+Live workflow updates read the backend's server-sent events with `fetch` (the stream needs the bearer
+token, so `EventSource` cannot be used). If a proxy buffers the stream, which the Next.js dev rewrite
+proxy may do, the client switches to polling `events/?after=` every 1.5 s on its own (details in
+`docs/frontend.md`, "Live workflow updates").
 
 ## Scripts
 

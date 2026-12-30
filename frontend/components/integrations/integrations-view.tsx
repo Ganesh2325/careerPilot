@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { ProviderStatusPanel } from "../agents/usage-panel";
 import { PageHeader } from "../common/page-header";
 import { Badge } from "../ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
@@ -59,9 +60,11 @@ export function IntegrationsView() {
       />
       <Category
         title="AI providers"
-        description="Matching, tailoring, and drafting will use a configured AI provider, only with your AI-processing consent and with minimized data."
-        badge={<Badge tone="primary">Phase 3</Badge>}
-      />
+        description="Match explanations and report summaries use the AI provider configured on the server, only with your AI-processing consent and with minimized data. Keys are set in the server environment, never here."
+        badge={<Badge tone="success">Phase 3</Badge>}
+      >
+        <ProviderStatusPanel />
+      </Category>
       <Category
         title="Email job alerts"
         description="Read job-alert emails from a connected inbox to discover more roles, with its own permission."

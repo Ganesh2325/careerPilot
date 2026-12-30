@@ -83,11 +83,3 @@ export function SkillChips({ skills, limit = 8 }: { skills: string[]; limit?: nu
     </ul>
   );
 }
-
-export function MatchPlaceholder() {
-  return (
-    <div className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-      <span className="font-medium text-foreground">Match score</span> · Matching arrives in Phase 3
-    </div>
-  );
-}

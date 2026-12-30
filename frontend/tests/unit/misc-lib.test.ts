@@ -22,12 +22,10 @@ describe("navigation", () => {
     assert.equal(NAV_ITEMS.length, 12);
     const phases = Object.fromEntries(NAV_ITEMS.filter((i) => i.phase).map((i) => [i.label, i.phase]));
     assert.deepEqual(phases, {
-      "AI Job Assistant": 3,
       "My Applications": 5,
       "Company Intelligence": 7,
       "Recruiter Outreach": 7,
       "Interview Preparation": 7,
-      "Agent Activity": 3,
     });
     for (const item of NAV_ITEMS.filter((i) => i.phase)) {
       const key = item.href.slice(1) as keyof typeof UPCOMING_FEATURES;

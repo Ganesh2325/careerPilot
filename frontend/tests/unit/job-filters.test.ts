@@ -26,6 +26,7 @@ describe("job filters", () => {
       work_mode: ["remote", "hybrid"],
       source: "greenhouse",
       freshness_days: 7,
+      min_score: null,
       status: "active",
       user_state: "saved",
       include_rejected: true,

@@ -12,7 +12,8 @@ import { MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
 import { Button, buttonClasses } from "../ui/button";
 import { Icon } from "../ui/icons";
-import { JobBadges, JobFacts, MatchPlaceholder, SkillChips } from "./job-meta";
+import { MatchSummary } from "../match/score";
+import { JobBadges, JobFacts, SkillChips } from "./job-meta";
 import { RejectDialog } from "./reject-dialog";
 
 export function JobCard({ job }: { job: Job }) {
@@ -52,7 +53,7 @@ export function JobCard({ job }: { job: Job }) {
           Source: {job.source.name}
           {job.sources_count > 1 ? ` and ${job.sources_count - 1} more` : ""}
         </p>
-        <MatchPlaceholder />
+        <MatchSummary match={job.match} />
       </div>
       <MutationError error={action.error} title="That did not work" />
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">

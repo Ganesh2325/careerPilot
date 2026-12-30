@@ -13,6 +13,7 @@ import {
   ORDERING_LABELS,
   type JobFilters,
 } from "@/lib/job-filters";
+import { MIN_SCORE_OPTIONS } from "@/lib/match";
 import { JOB_STATUSES, JOB_USER_STATES, type JobStatus, type JobUserState } from "@/lib/types";
 
 import { Button } from "../ui/button";
@@ -234,7 +235,23 @@ export function FilterBar({
             )}
           </Field>
         </div>
-        <div className="grid content-start gap-3 pt-1">
+        <div className="grid content-start gap-3">
+          <Field label="Match score" hint="Only jobs the assistant has evaluated have a score.">
+            {(c) => (
+              <Select
+                {...c}
+                value={filters.min_score === null ? "" : String(filters.min_score)}
+                onChange={(e) => onChange({ min_score: e.target.value ? Number(e.target.value) : null })}
+              >
+                <option value="">Any score</option>
+                {MIN_SCORE_OPTIONS.map((score) => (
+                  <option key={score} value={score}>
+                    {score} or higher
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
           <Checkbox
             label="Include rejected jobs"
             checked={filters.include_rejected}

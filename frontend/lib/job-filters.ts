@@ -9,7 +9,7 @@ import {
 } from "./types.ts";
 
 export const JOB_PAGE_SIZE = 25;
-export const JOB_ORDERINGS = ["-posted_at", "-first_discovered_at", "title"] as const;
+export const JOB_ORDERINGS = ["-first_discovered_at", "-posted_at", "-match_score", "title"] as const;
 export type JobOrdering = (typeof JOB_ORDERINGS)[number];
 export const DEFAULT_ORDERING: JobOrdering = "-first_discovered_at";
 export const FILTER_WORK_MODES = [
@@ -23,6 +23,7 @@ export const FRESHNESS_OPTIONS = [1, 3, 7, 14, 30] as const;
 export const ORDERING_LABELS: Record<JobOrdering, string> = {
   "-first_discovered_at": "Recently found",
   "-posted_at": "Recently posted",
+  "-match_score": "Best match",
   title: "Title (A–Z)",
 };
 
@@ -33,6 +34,8 @@ export interface JobFilters {
   work_mode: JobWorkMode[];
   source: string;
   freshness_days: number | null;
+  /** Only jobs with a match score at or above this (0-100). */
+  min_score: number | null;
   status: JobStatus | null;
   user_state: JobUserState | null;
   include_rejected: boolean;
@@ -47,6 +50,7 @@ export const EMPTY_FILTERS: JobFilters = {
   work_mode: [],
   source: "",
   freshness_days: null,
+  min_score: null,
   status: null,
   user_state: null,
   include_rejected: false,
@@ -62,10 +66,10 @@ function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T
   return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : null;
 }
 
-function positiveInt(value: string | null, max: number): number | null {
+function positiveInt(value: string | null, max: number, min = 1): number | null {
   if (!value || !/^\d+$/.test(value)) return null;
   const n = Number(value);
-  return n >= 1 && n <= max ? n : null;
+  return n >= min && n <= max ? n : null;
 }
 
 const text = (value: string | null, max = 200) => (value ?? "").trim().slice(0, max);
@@ -83,6 +87,7 @@ export function parseJobFilters(params: ParamReader): JobFilters {
     work_mode: [...new Set(modes)],
     source: text(params.get("source"), 64),
     freshness_days: positiveInt(params.get("freshness_days"), 365),
+    min_score: positiveInt(params.get("min_score"), 100, 0),
     status: oneOf(params.get("status"), JOB_STATUSES),
     user_state: oneOf(params.get("user_state"), JOB_USER_STATES),
     include_rejected: params.get("include_rejected") === "true",
@@ -100,6 +105,7 @@ export function serializeJobFilters(filters: JobFilters): string {
   if (filters.work_mode.length) params.set("work_mode", filters.work_mode.join(","));
   if (filters.source) params.set("source", filters.source);
   if (filters.freshness_days) params.set("freshness_days", String(filters.freshness_days));
+  if (filters.min_score !== null) params.set("min_score", String(filters.min_score));
   if (filters.status) params.set("status", filters.status);
   if (filters.user_state) params.set("user_state", filters.user_state);
   if (filters.include_rejected) params.set("include_rejected", "true");
@@ -117,6 +123,7 @@ export function jobListQuery(filters: JobFilters): QueryParams {
     work_mode: filters.work_mode.length ? filters.work_mode : undefined,
     source: filters.source || undefined,
     freshness_days: filters.freshness_days ?? undefined,
+    min_score: filters.min_score ?? undefined,
     status: filters.status ?? undefined,
     user_state: filters.user_state ?? undefined,
     // Viewing rejected jobs implies including them.
@@ -142,6 +149,7 @@ export function activeFilterCount(filters: JobFilters): number {
   if (filters.work_mode.length) count += 1;
   if (filters.source) count += 1;
   if (filters.freshness_days) count += 1;
+  if (filters.min_score !== null) count += 1;
   if (filters.status) count += 1;
   if (filters.user_state) count += 1;
   if (filters.include_rejected) count += 1;

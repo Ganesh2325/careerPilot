@@ -18,7 +18,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { EmptyState } from "../ui/empty-state";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/skeleton";
-import { JobBadges, JobFacts, MatchPlaceholder, SkillChips } from "./job-meta";
+import { MatchReportPanel } from "../match/match-report-panel";
+import { MatchSummary } from "../match/score";
+import { JobBadges, JobFacts, SkillChips } from "./job-meta";
 import { RejectDialog } from "./reject-dialog";
 
 function scoreLabel(score: number): string {
@@ -125,6 +127,7 @@ function Detail({ job }: { job: JobDetail }) {
           <JobBadges job={job} />
           <JobFacts job={job} />
           <SkillChips skills={job.skills} limit={20} />
+          <MatchSummary match={job.match} />
         </div>
         {job.excluded_company ? (
           <Alert tone="warning" title="Excluded company">
@@ -186,7 +189,7 @@ function Detail({ job }: { job: JobDetail }) {
             Checked just now. Status: {humanize(job.status)}.
           </Alert>
         ) : null}
-        <MatchPlaceholder />
+        <MatchReportPanel jobId={job.id} />
         <Card>
           <CardHeader>
             <CardTitle>Job description</CardTitle>

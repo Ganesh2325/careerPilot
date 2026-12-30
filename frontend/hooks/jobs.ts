@@ -29,6 +29,11 @@ export function useJob(id: string) {
   return useQuery({ queryKey: queryKeys.job(id), queryFn: () => jobs.getJob(id) });
 }
 
+/** Match report; a 404 with code `no_match` means "not evaluated yet" (4xx is never retried). */
+export function useJobMatch(id: string) {
+  return useQuery({ queryKey: queryKeys.jobMatch(id), queryFn: () => jobs.getJobMatch(id) });
+}
+
 function onJobChanged(qc: QueryClient, job: JobDetail) {
   qc.setQueryData(queryKeys.job(job.id), job);
   void qc.invalidateQueries({ queryKey: [...queryKeys.jobs, "list"] });

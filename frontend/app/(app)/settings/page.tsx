@@ -26,9 +26,15 @@ const LINKS: Array<{ href: string; title: string; description: string; icon: Ico
     icon: "agents",
   },
   {
+    href: "/agents/settings",
+    title: "Orchestrator",
+    description: "Agents, job sources, workflow limits, and AI usage and cost.",
+    icon: "agents",
+  },
+  {
     href: "/integrations",
     title: "Integrations",
-    description: "Job sources and company job boards.",
+    description: "Job sources, company job boards, and AI provider status.",
     icon: "integrations",
   },
 ];

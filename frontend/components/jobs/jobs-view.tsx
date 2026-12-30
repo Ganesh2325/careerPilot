@@ -134,6 +134,7 @@ export function JobsView() {
                       work_mode: [],
                       source: "",
                       freshness_days: null,
+                      min_score: null,
                       status: null,
                       user_state: null,
                       include_rejected: false,

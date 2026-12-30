@@ -43,6 +43,10 @@ const PATHS: Record<NavIcon | ExtraIcon, string> = {
   copy: "M8 8h11v11H8V8Zm-3 8V5h11",
   sparkle: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01",
+  send: "M4 12 20 4l-6 16-2.5-6.5L4 12Zm7.5 1.5L20 4",
+  stop: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9 9h6v6H9V9Z",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v4l3 2",
+  minus: "M6 12h12",
 };
 
 type ExtraIcon =
@@ -70,7 +74,11 @@ type ExtraIcon =
   | "link"
   | "copy"
   | "sparkle"
-  | "info";
+  | "info"
+  | "send"
+  | "stop"
+  | "clock"
+  | "minus";
 
 export type IconName = NavIcon | ExtraIcon;
 

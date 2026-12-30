@@ -14,14 +14,60 @@ for all server state, and Tailwind CSS 4. Setup and scripts are in `frontend/REA
 | `components/<area>/` | Screen components. Route files stay thin: they export `metadata` and render one component.                                                                                                                                           |
 | `hooks/`             | TanStack Query hooks per API area, with the cache invalidation for each mutation.                                                                                                                                                    |
 | `lib/`               | Framework-free modules (no React, no Next.js). Relative imports use explicit `.ts` extensions so Node can run them directly for tests.                                                                                               |
-| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint.                                                                                               |
+| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for Phase 3).                                                                      |
 | `lib/types.ts`       | Shared API types, mirroring the backend serializers.                                                                                                                                                                                 |
 | `lib/query-keys.ts`  | Every query key.                                                                                                                                                                                                                     |
 | `tests/unit/`        | `node:test` suites for `lib/`.                                                                                                                                                                                                       |
 
-Screens for later phases (AI Job Assistant, My Applications, Company Intelligence, Recruiter Outreach,
-Interview Preparation, Agent Activity) render the shared `ComingSoon` component, which explains what the
-screen will do. They contain no data and no actions.
+Screens for later phases (My Applications, Company Intelligence, Recruiter Outreach, Interview
+Preparation) render the shared `ComingSoon` component, which explains what the screen will do. They
+contain no data and no actions.
+
+## Phase 3 screens (multi-agent orchestrator)
+
+| Route                    | Component                                     | Endpoints                                                                                                                                                                         |
+| ------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/assistant`             | `components/assistant/assistant-view.tsx`     | `POST agent/chat/`, `GET agent/conversations/`, `GET agent/conversations/{id}/`, live workflow (below), `GET profile/search-profiles/`, `GET dashboard/summary/`                  |
+| `/agents/workflows/[id]` | `components/agents/workflow-detail-view.tsx`  | `GET agent/workflows/{id}/`, `GET agent/workflows/{id}/stream/` or `GET agent/workflows/{id}/events/?after=`, `POST agent/workflows/{id}/cancel/`, `POST agent/tasks/{id}/retry/` |
+| `/agents`                | `components/agents/activity-center.tsx`       | `GET agent/activity/`, `GET agent/agents/`, `GET agent/workflows/?page=&status=`, `POST agent/tasks/{id}/retry/`                                                                  |
+| `/agents/settings`       | `components/agents/orchestrator-settings.tsx` | `GET`/`PUT agent/settings/`, `GET agent/agents/`, `GET jobs/sources/`, `GET agent/usage/?days=7`                                                                                  |
+| `/jobs`, `/jobs/[id]`    | `components/jobs/*`, `components/match/*`     | `GET jobs/?ordering=-match_score&min_score=`, `GET jobs/{id}/match/` (404 `no_match` = not evaluated)                                                                             |
+| `/integrations`          | AI providers card                             | `GET agent/usage/?days=7` (provider block only)                                                                                                                                   |
+| `/dashboard`             | "Recent agent workflows" card                 | `GET agent/workflows/?page=1` (first three)                                                                                                                                       |
+
+- **AI Job Assistant.** Conversations on the left, the thread and composer in the middle, preference
+  context and live agent activity on the right (the side panes collapse behind buttons below the `lg`
+  and `xl` breakpoints). The open conversation is `?c=<id>`. Enter sends, Shift+Enter adds a line (never
+  while an IME is composing), the counter enforces the 1–4000 character limit, and the text is cleared
+  only after the server accepted it. A `workflow: null` answer is a clarification and shows as a normal
+  assistant message. `403 email_not_verified` shows a verification prompt. Each assistant message that
+  started a workflow carries a live card: stage stepper, progress, interpreted intent ("Parsed by AI" or
+  "Parsed by rules"), provider badge ("Gemini · model", or "Demo mode — mock AI" when `is_mock`), cancel,
+  and a link to the full workflow.
+- **Workflow detail.** Header (status, timing, cost, provider), stage stepper, a task graph with one
+  column per stage and SVG connectors measured from the rendered cards (only drawn when columns sit side
+  by side; every card also lists its dependencies as text), retry for failed tasks, size-limited JSON
+  output previews in `<pre>`, and the report: overview paragraphs, interpretation, stats, QA (a failed QA
+  shows a "needs review" warning first), top matches (score ring, category, owned skills versus missing
+  skills styled as gaps, reasons, explanation with "AI explanation" or "Rule-based explanation"), other
+  evaluated, filtered out, skill-gap bars, sources, recommendations, limitations, skipped outcomes
+  ("Available in Phase N"), next steps, cost. "Copy report as text" uses `lib/report-text.ts`; "Download
+  JSON" saves the report object.
+- **Agent Activity.** Orchestrator status, agent cards (definitions joined with runtime activity by
+  name; later-phase agents are shown disabled with "Phase N"), recent tasks with retry, and paginated
+  workflow history with a status filter. `activity/` is polled every 3 s while a workflow runs and every
+  30 s otherwise, and not at all while the tab is hidden (`document.visibilityState` through
+  `hooks/visibility.ts`; TanStack Query's focus manager refetches when the tab returns).
+- **Orchestrator settings.** Agents (only enabled Phase 3 agents can be switched), sources (only available
+  ones), numeric limits validated with the contract ranges (`lib/agent-settings.ts`), the AI explanations
+  switch, and the Usage and cost panel. The UI never asks for or shows API keys; they are server
+  environment variables (`GEMINI_API_KEY`).
+- Agents' internal reasoning is never displayed: the UI shows task summaries, statuses, errors, and
+  output previews only.
+
+Contract gaps handled defensively: the workflow list `status` filter is sent as `?status=`; recent tasks
+link to their workflow only when the server includes a `workflow_id`; component weights and scores are
+shown as percentages whether the server sends fractions or 0–100 (`componentScale` in `lib/match.ts`).
 
 ## API access
 
@@ -80,6 +126,8 @@ Polling:
   and dashboard are refreshed once.
 - Data exports poll every 3 s while one is pending.
 
+Live workflow updates (Phase 3) are described in the next section.
+
 Discover Jobs keeps every filter in the URL (`lib/job-filters.ts` parses, serializes, and builds the
 API query with `page_size=25`). The list uses `placeholderData: keepPreviousData` so the current page
 stays visible while the next one loads. Text filters apply on submit; selects and checkboxes apply
@@ -91,6 +139,54 @@ published one, posting date and discovery date are labelled separately ("Posted 
 "Not tracked yet · Phase N". Job descriptions render as React text with `white-space: pre-wrap`, never
 as HTML. External URLs from job sources are rendered as links only when they are absolute http(s) URLs
 (`lib/urls.ts`) and always open with `rel="noopener noreferrer"`.
+
+## Live workflow updates
+
+**Why not `EventSource`.** The stream endpoint requires `Authorization: Bearer <token>`, and the access
+token lives only in memory. `EventSource` cannot send custom headers, and putting the token in the URL
+would leak it into logs and history. The stream is therefore read with `fetch`:
+`api().stream(path, options)` in `lib/api/client.ts` runs the same request path as every other call
+(bearer token, one shared single-flight refresh on 401, one retry) and returns the response with its
+body unread.
+
+**Parser (`lib/sse.ts`).** `createSseParser` follows the WHATWG event-stream rules: LF, CRLF and CR line
+endings (a CR at the end of a chunk is treated as a line end and a following LF is skipped), multi-line
+`data:` joined with `\n`, `event:`, `id:` (carried over between events, ignored if it contains NUL),
+`retry:`, `:` comments (heartbeats such as `: ping`), one optional leading space, a leading BOM, and an
+incomplete trailing event dropped at end of stream. `readEventStream` decodes with `TextDecoder` in
+streaming mode, so a multi-byte UTF-8 character split across chunks is kept until it is complete.
+
+**Reconnects.** `connectEventStream` remembers the last `id:` and reconnects with `Last-Event-ID` (and
+`?after=`) after a drop, with exponential backoff (1, 2, 4, 8, 16 s) for at most 5 consecutive failed
+attempts. A connection that delivered at least one frame resets the count. It stops when a
+`workflow.status` event carries a terminal status, ignores frames after it, and resolves (never throws)
+on abort. Non-retryable errors (4xx other than 408/429, including a session that could not be refreshed)
+stop it.
+
+**Polling fallback (`lib/live-events.ts`).** `followWorkflowEvents` uses the stream when `ReadableStream`
+and `TextDecoder` exist and falls back to `GET events/?after=<last sequence>` every 1.5 s when the
+response is not `text/event-stream`, when the first connection delivers no frame (not even a heartbeat)
+within 10 s, or when reconnects run out. The 10 s check exists because a proxy can buffer the whole
+response; the Next.js dev server's rewrite proxy may do this. A connection that goes silent for 45 s
+after working is dropped and reconnected. Polling stops at a terminal `workflow_status`; a terminal page
+that still had events is followed by one more immediate fetch so trailing events are not missed. All
+timers go through an injected `Scheduler`, which is how the tests drive them.
+
+**Reducer (`lib/workflow-state.ts`).** `applyWorkflowEvents` applies events to the cached
+`WorkflowDetail` in sequence order and ignores any event whose sequence is not above the last applied one,
+so duplicates after a reconnect, a replay from sequence 0, or out-of-order delivery cannot change the
+result. `task.status` patches the task (status, attempt, summary, error, timing, LLM usage, output
+preview, or a full `task` object); stage status is taken from the payload when present and otherwise
+derived from the stage's tasks (stages without tasks, such as `later_phases`, keep the server value);
+progress keeps the server's unit (tasks or stages). Unknown fields and malformed payloads are ignored.
+
+**Hook (`useWorkflowLive` in `hooks/agent.ts`).** It fetches the detail, starts `followWorkflowEvents`
+while the workflow is not terminal, writes reducer output into the TanStack Query cache entry for the
+workflow (so the inline card, the assistant's activity pane and the detail page share one source),
+refetches the detail on `workflow.report` and on a terminal status (then refreshes workflow lists,
+activity, dashboard, jobs, usage and conversations), and aborts on unmount or when the id changes. It
+exposes `liveState` (`connecting`, `streaming`, `reconnecting`, `polling`, `ended`, `error`), shown as a
+small badge.
 
 ## Theming
 
@@ -141,6 +237,17 @@ loop), every endpoint module's request shape for the important calls, job filter
 serialization, onboarding step logic, fact grouping, labels and typed payload forms, date, salary and
 freshness formatting, validation rules that mirror the backend, consent state, upload pre-checks,
 search profile validation, URL safety, navigation (`safeNextPath`), and the theme init script.
+
+Phase 3 adds: the SSE parser (chunk boundaries down to single characters, CRLF and CR, CRLF split across
+chunks, multi-line data, comments, ids, retry, BOM, UTF-8 split across chunks), reconnect with
+`Last-Event-ID` and backoff, stop on terminal, abort, buffered-stream detection, the stream request
+through the API client (401 → refresh → retry with the new token), polling with a fake scheduler
+(cursor, interval, terminal stop, retryable and non-retryable errors, abort), stream-to-polling
+fallback, the workflow reducer (task and stage status, progress, idempotency, ordering, report,
+timing), report-to-text, score and category formatting, settings validation, composer rules, and the
+agent endpoint request shapes (trailing slashes, `events/?after=`, chat body, settings `PUT`, jobs
+`ordering=-match_score` and `min_score`). Shared fixtures are in `tests/unit/agent-fixtures.ts` and
+`tests/unit/fake-timers.ts`.
 
 React components are not unit-tested yet; adding a component test setup (for example Vitest with
 Testing Library) and Playwright end-to-end tests is the natural next step.

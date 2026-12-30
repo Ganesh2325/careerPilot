@@ -232,7 +232,11 @@ export function FinishStep() {
           </Link>
         </li>
         <li className="flex items-center gap-2">
-          <Badge tone="primary">Phase 3</Badge> Get match scores and explanations for every job
+          <Badge tone="success">Now</Badge> Ask the{" "}
+          <Link href="/assistant" className="font-medium text-primary hover:underline">
+            AI Job Assistant
+          </Link>{" "}
+          for matched jobs with explanations
         </li>
       </ul>
     </div>

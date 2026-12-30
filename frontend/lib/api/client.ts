@@ -18,6 +18,10 @@ export interface RequestOptions {
   auth?: boolean;
   /** Send X-CSRF-Protection: 1 (required by the cookie-based refresh and logout endpoints). */
   csrf?: boolean;
+  /** Accept header. Default application/json. */
+  accept?: string;
+  /** Extra request headers (for example Last-Event-ID on an event stream). */
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
@@ -44,6 +48,11 @@ export interface ApiClientOptions {
 export interface ApiClient {
   request<T>(path: string, options?: RequestOptions): Promise<T>;
   download(path: string, options?: RequestOptions): Promise<DownloadResult>;
+  /**
+   * The raw response with an unread body (for streaming). Same auth as request(): bearer token,
+   * one shared refresh on 401, then one retry. Non-2xx answers still throw ApiError.
+   */
+  stream(path: string, options?: RequestOptions): Promise<Response>;
   /** Resolves with the new session, or null when the refresh cookie is missing, expired, or revoked. */
   refresh(): Promise<TokenResponse | null>;
   readonly tokenStore: TokenStore;
@@ -120,7 +129,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   let refreshInFlight: Promise<TokenResponse | null> | null = null;
 
   function headersFor(opts: RequestOptions, withToken: boolean): Headers {
-    const headers = new Headers({ Accept: "application/json" });
+    const headers = new Headers({ Accept: opts.accept ?? "application/json" });
+    for (const [name, value] of Object.entries(opts.headers ?? {})) headers.set(name, value);
     if (opts.json !== undefined) headers.set("Content-Type", "application/json");
     if (opts.csrf) headers.set(CSRF_HEADER, "1");
     const requestId = options.requestId?.();
@@ -212,6 +222,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         blob: await response.blob(),
         filename: filenameFromDisposition(response.headers.get("content-disposition")),
       };
+    },
+    stream(path: string, opts: RequestOptions = {}): Promise<Response> {
+      return execute(path, opts);
     },
   };
 }

@@ -413,6 +413,8 @@ export interface Job {
   user_state: JobUserState;
   excluded_company: boolean;
   has_probable_duplicates: boolean;
+  /** Latest match evaluation (Phase 3), or null when the job has not been evaluated. */
+  match: JobMatchSummary | null;
   created_at: IsoDateTime;
 }
 
@@ -511,4 +513,392 @@ export interface SearchRun {
   started_at: IsoDateTime | null;
   completed_at: IsoDateTime | null;
   created_at: IsoDateTime;
+}
+
+// ----------------------------------------------------------------------------- agents (Phase 3)
+// Contract: /api/v1/agent/* and /api/v1/jobs/{id}/match/.
+
+export const MATCH_CATEGORIES = ["strong", "good", "partial", "poor", "eligibility_unclear"] as const;
+export type MatchCategory = (typeof MATCH_CATEGORIES)[number];
+export type Confidence = "high" | "medium" | "low";
+export type NarrativeSource = "llm" | "deterministic";
+
+export interface JobMatchSummary {
+  score: number;
+  category: MatchCategory;
+  computed_at: IsoDateTime;
+}
+
+export interface MatchComponent {
+  key: string;
+  label: string;
+  weight: number;
+  score: number;
+  evidence: string[];
+}
+
+export interface MatchReport {
+  job_id: Uuid;
+  score: number;
+  category: MatchCategory;
+  components: MatchComponent[];
+  matched_skills: string[];
+  missing_required_skills: string[];
+  missing_preferred_skills: string[];
+  experience: {
+    required_min_years: number | null;
+    required_max_years: number | null;
+    candidate_years: number | null;
+    fit: "meets" | "below" | "above" | "unknown";
+    detail: string;
+  };
+  location: { fit: boolean | null; detail: string };
+  salary: { fit: boolean | null; detail: string };
+  eligibility_concerns: string[];
+  reasons_for: string[];
+  reasons_against: string[];
+  confidence: Confidence;
+  explanation: string;
+  explanation_source: NarrativeSource;
+  cited_fact_ids: Uuid[];
+  profile_version: number;
+  computed_at: IsoDateTime;
+  disclaimer: string;
+}
+
+export const WORKFLOW_STATUSES = [
+  "planning",
+  "running",
+  "completed",
+  "completed_with_errors",
+  "failed",
+  "cancelled",
+] as const;
+export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number];
+
+export const STAGE_STATUSES = ["pending", "running", "completed", "failed", "skipped"] as const;
+export type StageStatus = (typeof STAGE_STATUSES)[number];
+
+/** Stage keys in display order. `later_phases` is always skipped in Phase 3. */
+export const WORKFLOW_STAGE_KEYS = [
+  "understanding_request",
+  "loading_profile",
+  "searching_jobs",
+  "removing_duplicates",
+  "evaluating_matches",
+  "quality_checks",
+  "compiling_report",
+  "later_phases",
+] as const;
+export type WorkflowStageKey = (typeof WORKFLOW_STAGE_KEYS)[number];
+
+export interface WorkflowStage {
+  key: string;
+  label: string;
+  status: StageStatus;
+}
+
+export const TASK_STATUSES = [
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "retry_scheduled",
+  "blocked",
+  "awaiting_approval",
+  "cancelled",
+  "skipped",
+] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export interface SearchIntent {
+  roles: string[];
+  alternative_roles: string[];
+  locations: string[];
+  work_modes: string[];
+  experience_levels: string[];
+  max_years_experience: number | null;
+  freshness_days: number | null;
+  target_count: number | null;
+  company_include: string[];
+  company_exclude: string[];
+  skip_applied: boolean;
+  required_skills: string[];
+  preferred_skills: string[];
+  outcomes: string[];
+  notes: string | null;
+}
+
+export interface TokenCost {
+  input_tokens: number;
+  output_tokens: number;
+  /** Decimal string, e.g. "0.0123". */
+  estimated_cost_usd: string;
+}
+
+export interface WorkflowSummary {
+  id: Uuid;
+  title: string;
+  status: WorkflowStatus;
+  user_message: string;
+  intent: SearchIntent | null;
+  intent_source: "llm" | "rules" | null;
+  stages: WorkflowStage[];
+  progress: { completed: number; total: number };
+  provider: { name: string; model: string; is_mock: boolean };
+  cost: TokenCost;
+  created_at: IsoDateTime;
+  started_at: IsoDateTime | null;
+  completed_at: IsoDateTime | null;
+}
+
+export interface TaskError {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
+export interface TaskLlmUsage {
+  provider: string;
+  model: string;
+  is_mock: boolean;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+export interface AgentTask {
+  id: Uuid;
+  key: string;
+  agent_name: string;
+  agent_title: string;
+  title: string;
+  stage: string;
+  status: TaskStatus;
+  depends_on: Uuid[];
+  attempt: number;
+  max_attempts: number;
+  started_at: IsoDateTime | null;
+  completed_at: IsoDateTime | null;
+  duration_ms: number | null;
+  summary: string;
+  output_preview: Record<string, unknown> | null;
+  error: TaskError | null;
+  llm: TaskLlmUsage | null;
+}
+
+/**
+ * Tasks listed outside a workflow (activity feed). The contract's Task has no workflow id;
+ * when the server includes one, the UI links to the workflow.
+ */
+export interface ActivityTask extends AgentTask {
+  workflow_id?: Uuid | null;
+}
+
+export interface ReportTopMatch {
+  job_id: Uuid;
+  title: string;
+  company_name: string;
+  location_text: string;
+  work_mode: JobWorkMode;
+  apply_url: string | null;
+  posted_at: IsoDateTime | null;
+  freshness_status: FreshnessStatus;
+  score: number;
+  category: MatchCategory;
+  matched_skills: string[];
+  missing_required_skills: string[];
+  reasons_for: string[];
+  reasons_against: string[];
+  explanation: string;
+  explanation_source: NarrativeSource;
+  confidence: Confidence;
+}
+
+export interface ReportSource {
+  key: string;
+  name: string;
+  status: string;
+  fetched: number;
+  new: number;
+  error_code: string | null;
+  error_message: string | null;
+}
+
+export interface WorkflowReport {
+  headline: string;
+  overview: string;
+  narrative_source: NarrativeSource;
+  interpretation: {
+    roles: string[];
+    locations: string[];
+    work_modes: string[];
+    experience: string | null;
+    freshness_days: number | null;
+    target_count: number | null;
+    skills: string[];
+    notes: string | null;
+  };
+  stats: {
+    sources_searched: number;
+    sources_failed: number;
+    jobs_fetched: number;
+    new_jobs: number;
+    duplicates_removed: number;
+    filtered_out: number;
+    evaluated: number;
+    shortlisted: number;
+  };
+  top_matches: ReportTopMatch[];
+  other_evaluated: Array<{
+    job_id: Uuid;
+    title: string;
+    company_name: string;
+    score: number;
+    category: MatchCategory;
+    primary_reason: string;
+  }>;
+  filtered_out: Array<{ job_id: Uuid; title: string; company_name: string; reason: string }>;
+  skill_gaps: Array<{ skill: string; jobs_requiring: number }>;
+  sources: ReportSource[];
+  qa: { passed: boolean; checks: Array<{ name: string; passed: boolean; detail: string }> };
+  recommendations: string[];
+  limitations: string[];
+  skipped_outcomes: Array<{ outcome: string; available_in_phase: number }>;
+  next_steps: Array<{ title: string; href: string }>;
+  cost: TokenCost;
+  generated_at: IsoDateTime;
+}
+
+export interface WorkflowDetail extends WorkflowSummary {
+  tasks: AgentTask[];
+  report: WorkflowReport | null;
+  error: { code: string; message: string } | null;
+  conversation_id: Uuid | null;
+}
+
+export const WORKFLOW_EVENT_TYPES = [
+  "workflow.status",
+  "task.status",
+  "task.progress",
+  "workflow.report",
+  "message",
+] as const;
+export type WorkflowEventType = (typeof WORKFLOW_EVENT_TYPES)[number];
+
+export interface WorkflowEvent {
+  sequence: number;
+  type: WorkflowEventType;
+  task_id: Uuid | null;
+  agent_name: string | null;
+  // Event payloads are JSON objects; lib/workflow-state.ts narrows each field before use.
+  payload: Record<string, unknown>;
+  created_at: IsoDateTime;
+}
+
+export interface WorkflowEventsPage {
+  events: WorkflowEvent[];
+  next_after: number;
+  workflow_status: WorkflowStatus;
+}
+
+export type MessageRole = "user" | "assistant" | "system";
+
+export interface ChatMessage {
+  id: Uuid;
+  role: MessageRole;
+  content: string;
+  workflow_id: Uuid | null;
+  created_at: IsoDateTime;
+}
+
+export interface ChatInput {
+  message: string;
+  conversation_id?: Uuid;
+  search_profile_id?: Uuid;
+}
+
+export interface ChatResponse {
+  conversation_id: Uuid;
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
+  /** Null when the assistant needs a clarification before starting a workflow. */
+  workflow: WorkflowSummary | null;
+}
+
+export interface ConversationSummary {
+  id: Uuid;
+  title: string;
+  last_message_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+}
+
+export interface ConversationDetail {
+  id: Uuid;
+  title: string;
+  messages: ChatMessage[];
+  created_at: IsoDateTime;
+}
+
+export type AgentKind = "deterministic" | "llm" | "hybrid";
+export type AgentRuntimeStatus = "idle" | "running" | "waiting" | "failed";
+
+export interface AgentActivityEntry {
+  name: string;
+  title: string;
+  kind: AgentKind;
+  status: AgentRuntimeStatus;
+  current_task: ActivityTask | null;
+  last_completed_at: IsoDateTime | null;
+  /** 0-1 fraction, or null when there were no runs. */
+  success_rate_7d: number | null;
+  runs_7d: number;
+}
+
+export interface AgentActivity {
+  workflows_running: number;
+  agents: AgentActivityEntry[];
+  recent_tasks: ActivityTask[];
+}
+
+export interface AgentDefinition {
+  name: string;
+  title: string;
+  description: string;
+  kind: AgentKind;
+  permissions: string[];
+  timeout_s: number;
+  max_attempts: number;
+  enabled: boolean;
+  phase: number;
+}
+
+export interface AgentSettings {
+  enabled_agents: string[];
+  enabled_sources: string[];
+  max_jobs_per_run: number;
+  min_match_score: number;
+  max_shortlist: number;
+  llm_explanations_enabled: boolean;
+  daily_token_budget: number;
+  concurrency: number;
+}
+
+export interface AgentUsage {
+  provider: {
+    name: string;
+    model_fast: string;
+    model_standard: string;
+    is_mock: boolean;
+    configured: boolean;
+  };
+  totals: TokenCost;
+  by_agent: Array<TokenCost & { agent_name: string; calls: number }>;
+  by_day: Array<TokenCost & { date: string }>;
+  today_tokens: number;
+  daily_token_budget: number;
+}
+
+export interface WorkflowListQuery {
+  page?: number;
+  status?: WorkflowStatus;
 }

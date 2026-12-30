@@ -15,6 +15,7 @@ import type { DashboardSummary } from "@/lib/types";
 
 import { useAuth } from "../providers/auth-provider";
 import { PageHeader } from "../common/page-header";
+import { AgentWorkflowsCard } from "./agent-workflows-card";
 import { ErrorState } from "../common/query-state";
 import { Badge } from "../ui/badge";
 import { buttonClasses } from "../ui/button";
@@ -254,6 +255,11 @@ export function DashboardView() {
       <PageHeader
         title={firstName ? `Welcome back, ${firstName}` : "Dashboard"}
         description="Where your job search stands today."
+        actions={
+          <Link href="/assistant" className={buttonClasses("primary")}>
+            <Icon name="assistant" /> Ask the assistant
+          </Link>
+        }
       />
       {summary.isPending ? (
         <div role="status" aria-label="Loading dashboard" className="grid gap-4 lg:grid-cols-2">
@@ -268,6 +274,7 @@ export function DashboardView() {
           <ProfileCard data={summary.data} />
           <ResumeCard data={summary.data} />
           <PipelineCard data={summary.data} />
+          <AgentWorkflowsCard />
           <NextActions data={summary.data} />
           <RecentActivity data={summary.data} />
         </div>
