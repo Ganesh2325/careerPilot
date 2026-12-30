@@ -8,8 +8,11 @@ from django.db.models import Count
 
 from apps.accounts.models import ConsentPurpose
 from apps.accounts.services import has_consent
+from apps.agents.models import AgentWorkflow, AgentWorkflowEvent
+from apps.agents.services import get_settings as get_agent_settings
 from apps.audit.models import AuditLog
 from apps.jobs.models import JobListing, UserState
+from apps.jobs.services import listings_for
 from apps.preferences.models import CareerSearchProfile
 from apps.profiles.models import FactStatus, VerifiedProfessionalFact
 from apps.profiles.services import get_profile
@@ -50,7 +53,24 @@ ACTIVITY_LABELS = {
     "jobs.imported_from_url": "Job imported from a link",
     "jobs.saved": "Job saved",
     "jobs.rejected": "Job rejected",
+    "agents.workflow_started": "Job search workflow started",
+    "agents.workflow_completed": "Job search workflow completed",
+    "agents.workflow_completed_with_errors": "Job search workflow finished with errors",
+    "agents.workflow_failed": "Job search workflow failed",
+    "agents.workflow_cancelled": "Job search workflow cancelled",
 }
+WORKFLOW_EVENT_LABELS = {"workflow.report": "Search report ready"}
+TRACKED_IN_PHASE_3 = ("relevant_opportunities", "shortlisted")
+
+
+def _shortlisted(user: Any) -> int:
+    """Distinct jobs that appear in any workflow report's shortlist and still exist, not rejected."""
+    ids: set[str] = set()
+    for report in AgentWorkflow.objects.for_user(user).exclude(report__isnull=True).values_list("report", flat=True):
+        ids |= {str(m.get("job_id")) for m in (report or {}).get("top_matches") or []}
+    if not ids:
+        return 0
+    return JobListing.objects.for_user(user).filter(pk__in=ids).exclude(user_state=UserState.REJECTED).count()
 
 
 def build_summary(user: Any) -> dict[str, Any]:
@@ -95,7 +115,24 @@ def build_summary(user: Any) -> dict[str, Any]:
     if profile.onboarding_completed_at is None:
         actions.append({"code": "finish_onboarding", "title": "Finish onboarding", "href": "/onboarding"})
 
-    activity = AuditLog.objects.filter(actor=user, action__in=ACTIVITY_LABELS).order_by("-created_at")[:10]
+    min_score = get_agent_settings(user).min_match_score
+    tracked = {
+        "jobs_discovered": jobs_discovered,
+        "relevant_opportunities": listings_for(user)
+        .exclude(user_state=UserState.REJECTED)
+        .filter(match_score__gte=min_score)
+        .count(),
+        "shortlisted": _shortlisted(user),
+    }
+
+    audit = AuditLog.objects.filter(actor=user, action__in=ACTIVITY_LABELS).order_by("-created_at")[:10]
+    items = [{"action": a.action, "label": ACTIVITY_LABELS[a.action], "created_at": a.created_at} for a in audit]
+    events = AgentWorkflowEvent.objects.for_user(user).filter(type__in=WORKFLOW_EVENT_LABELS).order_by("-created_at")
+    for e in events[:10]:
+        headline = (e.payload or {}).get("headline")
+        label = WORKFLOW_EVENT_LABELS[e.type] + (f": {headline}" if headline else "")
+        items.append({"action": "agents.report_ready", "label": label[:200], "created_at": e.created_at})
+    items.sort(key=lambda i: i["created_at"], reverse=True)
     return {
         "profile": {
             "email_verified": user.is_email_verified,
@@ -112,14 +149,12 @@ def build_summary(user: Any) -> dict[str, Any]:
         "search_profiles": search_profiles,
         "pipeline": {
             name: (
-                {"value": jobs_discovered, "tracked": True, "available_in_phase": phase}
-                if name == "jobs_discovered"
+                {"value": tracked[name], "tracked": True, "available_in_phase": phase}
+                if name in tracked
                 else {"value": None, "tracked": False, "available_in_phase": phase}
             )
             for name, phase in PIPELINE_METRICS.items()
         },
         "next_actions": actions,
-        "recent_activity": [
-            {"action": a.action, "label": ACTIVITY_LABELS[a.action], "created_at": a.created_at} for a in activity
-        ],
+        "recent_activity": items[:10],
     }

@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Phase 1 and Phase 2 (job discovery) schema. Later phases add application, agent, company, outreach, interview, and integration tables (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
+Status: Phase 1, Phase 2 (job discovery), and Phase 3 (agents and matching) schema. Later phases add application, company, outreach, interview, and integration tables (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
 
 ## Conventions
 
@@ -88,6 +88,47 @@ erDiagram
 1. **Exact (merged automatically):** same `(source_key, external_id)`; else same `canonical_url` (lowercase scheme and host, no `www.`, no fragment, tracking parameters such as `utm_*`, `gh_src`, `lever-source`, `gclid` removed, remaining query sorted, no trailing slash); else same `ats_job_key` (Greenhouse, Lever, and Ashby job ids parsed from their URLs, including `?gh_jid=`). The new source reference is attached to the existing listing and an `auto_merged` record is written.
 2. **Probable (never merged automatically):** same normalized company (legal suffixes removed) and normalized title (abbreviations expanded, "(Remote)" removed), and either the same normalized location with description similarity ≥ 0.8 or similarity ≥ 0.9 (Jaccard over word 3-grams). A `pending` record is written; the user resolves it.
 3. Repost: an exact match whose source states a later posting date sets `last_reposted_at`; `posted_at` keeps the first date.
+
+## Phase 3: agents and matching
+
+Every table below is owned per user (`owner_id`, cascade on account deletion) and read through `for_user`. Workflow state lives in these rows, not in Celery: a restarted worker or a redelivered message finds the same state.
+
+### Entity relationships
+
+```mermaid
+erDiagram
+    USER ||--|| AGENT_SETTINGS : configures
+    USER ||--o{ AGENT_CONVERSATION : has
+    AGENT_CONVERSATION ||--o{ AGENT_MESSAGE : contains
+    AGENT_CONVERSATION |o--o{ AGENT_WORKFLOW : "started from (SET NULL)"
+    CAREER_SEARCH_PROFILE |o--o{ AGENT_WORKFLOW : "uses (SET NULL)"
+    AGENT_WORKFLOW |o--o{ AGENT_MESSAGE : "about (SET NULL)"
+    AGENT_WORKFLOW ||--o{ AGENT_TASK : runs
+    AGENT_WORKFLOW ||--o{ AGENT_WORKFLOW_EVENT : emits
+    AGENT_TASK ||--o{ AGENT_EXECUTION : "LLM calls"
+    AGENT_TASK |o--o{ AGENT_WORKFLOW_EVENT : "about (SET NULL)"
+    AGENT_WORKFLOW |o--o{ LLM_USAGE : "costs (SET NULL)"
+    AGENT_TASK |o--o{ LLM_USAGE : "costs (SET NULL)"
+    JOB_LISTING ||--o{ JOB_MATCH : "evaluated as"
+    AGENT_WORKFLOW |o--o{ JOB_MATCH : "computed by (SET NULL)"
+    CAREER_SEARCH_PROFILE |o--o{ JOB_MATCH : "for (SET NULL)"
+```
+
+### Tables
+
+| Table | Purpose | Key constraints and indexes |
+|---|---|---|
+| `agents_agentsettings` | Per-user agent controls: `enabled_agents`, `enabled_sources` (empty = all), `max_jobs_per_run`, `min_match_score`, `max_shortlist`, `llm_explanations_enabled`, `daily_token_budget`, `concurrency` | One per user |
+| `agents_agentconversation` | Chat thread: `title`, `last_message_at` | Ordered by `last_message_at` |
+| `agents_agentmessage` | One chat message: `role` (`user`, `assistant`, `system`), plain-text `content` (≤ 8,000), optional `workflow` | FK conversation cascade; workflow `SET NULL` |
+| `agents_agentworkflow` | One request: `user_message`, `title`, `status`, `intent` (validated SearchIntent JSON), `intent_source`, `plan` (planned tasks), `report`, `settings_snapshot` (settings, provider, permission scope, sources at start), `profile_version`, `error`, `cancel_requested`, start and end times, `correlation_id`, `event_sequence` (last event number) | Index `(owner, status)` |
+| `agents_agenttask` | One DAG node: `key`, `agent_name`, `title`, `stage`, `status`, `depends_on` (task ids), `run_on_partial`, `input`, `output`, `summary`, `error` (`code`, `message`, `retryable`), `attempt`, `max_attempts`, `idempotency_key`, `timeout_s`, `queued_at`, `next_retry_at`, start and end times, `sort_order` | Unique `(workflow, idempotency_key)` and `(workflow, key)`; indexes `(workflow, status)`, `(status, started_at)` for the sweeper |
+| `agents_agentexecution` | One LLM call: provider, model, `prompt_name`, `prompt_hash`, `is_mock`, tokens, latency, `status` (`succeeded`, `failed`, `rejected_by_qa`), `error_code`, `request_digest` (SHA-256 of the request; the prompt text itself is not stored) | FK task cascade |
+| `agents_agentworkflowevent` | Append-only progress events: `sequence`, `type`, optional task, `agent_name`, `payload` | Unique `(workflow, sequence)`; the sequence is allocated under a row lock on the workflow |
+| `agents_llmusage` | Cost ledger: agent, provider, model, `is_mock`, tokens, `estimated_cost_usd` (decimal, 6 places) | Index `(owner, created_at)` for daily budgets |
+| `jobs_jobmatch` | Fit estimate of one listing: `score`, `category`, full `report` (MatchReport JSON), `explanation_source`, `profile_version`, optional `search_profile` and `workflow`, `computed_at` | Unique `(owner, listing, profile_version, search_profile)`, plus unique `(owner, listing, profile_version)` where `search_profile` is null (NULLs are distinct in unique constraints); indexes `(owner, listing, -computed_at)`, `(owner, score)` |
+
+Task outputs hold the user's verified-fact snapshot and job data needed by later steps. They are owned rows like any other: included in the data export and deleted with the account.
 
 ## Fact fingerprints
 

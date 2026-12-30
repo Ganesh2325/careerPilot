@@ -32,7 +32,12 @@ REST_FRAMEWORK = {
         "upload": "1000/min",
         "jobs_search": "1000/min",
         "jobs_import": "1000/min",
+        "agent_chat": "1000/min",
     },
 }
 JOB_SOURCES_ENABLE_MOCK = True
+# No test ever calls a real LLM: the mock provider, or fakes installed by the tests.
+LLM_PROVIDER = "mock"
+GEMINI_API_KEY = ""
+AGENT_SSE_WSGI_MAX_SECONDS = 5.0
 LOGGING = {"version": 1, "disable_existing_loggers": False}

@@ -76,7 +76,7 @@ services:
 
   worker:
     <<: *backend
-    command: celery -A config worker -Q default,extraction -l info --concurrency 2
+    command: celery -A config worker -Q default,extraction,agents -l info --concurrency 2
     depends_on:
       migrate: { condition: service_completed_successfully }
 

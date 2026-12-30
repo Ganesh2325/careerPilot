@@ -18,7 +18,9 @@ def test_new_user_dashboard_shows_next_actions_and_untracked_metrics(make_user) 
     codes = [a["code"] for a in summary["next_actions"]]
     assert codes == ["verify_email", "upload_resume", "set_preferences", "finish_onboarding"]
     assert summary["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True, "available_in_phase": 2}
-    assert summary["pipeline"]["shortlisted"] == {"value": None, "tracked": False, "available_in_phase": 3}
+    assert summary["pipeline"]["shortlisted"] == {"value": 0, "tracked": True, "available_in_phase": 3}
+    assert summary["pipeline"]["relevant_opportunities"] == {"value": 0, "tracked": True, "available_in_phase": 3}
+    assert summary["pipeline"]["applications_prepared"] == {"value": None, "tracked": False, "available_in_phase": 5}
     assert summary["resumes"] == {"count": 0, "latest_extraction_status": None}
 
 

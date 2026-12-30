@@ -85,6 +85,16 @@ flowchart LR
 - Only the fields an agent needs are sent. Contact details are replaced with placeholders in prompts where the task does not need them (for example matching).
 - Provider accounts must be configured with no training on submitted data and the shortest available retention. The provider and model for every call are recorded in the `LLMUsage` ledger.
 
+### 8.1 As built in Phase 3
+
+- **What is sent.** Intent parsing sends the user's chat message and today's date. Match explanations send the job's id, location, work mode, and stated experience range; the job title, company, and description inside an untrusted-content block; the candidate's verified skills, experience entries (title, organization, dates, up to four bullets), projects, and certifications, each tagged with its fact ID; and the code-computed assessment. The report writer sends counts, the interpreted request, skill-gap names, the candidate's verified skill names, and shortlisted titles and companies (untrusted block). Contact details (name, email, phone, links), summaries, unverified or rejected facts, salary expectations, and work-authorization answers are never sent; the profile snapshot that feeds prompts does not contain them.
+- **Only verified facts.** The profile tool reads `status=verified` facts only. The QA filter discards any explanation that cites a fact ID outside that set or claims a skill or years of experience the facts do not support.
+- **What is stored.** No prompt text is stored or logged. `AgentExecution` keeps the provider, model, prompt-file hash, a SHA-256 digest of the request, token counts, latency, and status. Model outputs that pass validation are stored inside the user's task outputs, matches, and reports; all of these are owned rows, included in the data export, and deleted with the account.
+- **Key handling.** `GEMINI_API_KEY` is read from the environment only (`.env.example` ships it empty with a warning not to commit it). It is sent in the `x-goog-api-key` header, never in a URL. Error messages built by the adapter contain the HTTP status and Google's status word, never the provider's free text, the request, or the key; the adapter also scrubs the key from any transport error and suppresses exception chaining. The provider's `repr` omits the key. The health check reports only whether a key is configured. Tests use a fake transport and a dummy key and assert the key never appears in exceptions.
+- **Fixed endpoint.** The Gemini host is a constant; model names come from configuration and must match a strict pattern; redirects are refused; responses are capped at 2 MB.
+- **Mock provider.** Without a key the mock provider is used. It is labeled `mock` in the workflow, usage, health, and report, and outputs produced through it are labeled `rules` or `deterministic`, never `llm`.
+- **Limits.** Per-user daily token budget, per-run job limit, shortlist size, and concurrency (`AgentSettings`); throttle `agent_chat` (60/hour). Spending the budget switches to deterministic output instead of failing.
+
 ## 9. Privacy
 
 ### 9.1 India: DPDP Act 2023 and DPDP Rules 2025

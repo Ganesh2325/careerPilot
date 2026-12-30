@@ -17,6 +17,7 @@ urlpatterns = [
     path("search-runs/", api.SearchRunListView.as_view(), name="jobs-search-runs"),
     path("search-runs/<uuid:run_id>/", api.SearchRunDetailView.as_view(), name="jobs-search-run-detail"),
     path("<uuid:job_id>/", api.JobDetailView.as_view(), name="job-detail"),
+    path("<uuid:job_id>/match/", api.JobMatchView.as_view(), name="job-match"),
     path("<uuid:job_id>/save/", api.JobSaveView.as_view(), name="job-save"),
     path("<uuid:job_id>/unsave/", api.JobUnsaveView.as_view(), name="job-unsave"),
     path("<uuid:job_id>/reject/", api.JobRejectView.as_view(), name="job-reject"),

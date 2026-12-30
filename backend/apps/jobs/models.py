@@ -166,3 +166,44 @@ class JobSearchRun(OwnedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class MatchCategory(models.TextChoices):
+    STRONG = "strong"
+    GOOD = "good"
+    PARTIAL = "partial"
+    POOR = "poor"
+    ELIGIBILITY_UNCLEAR = "eligibility_unclear"
+
+
+class JobMatch(OwnedModel):
+    """A fit estimate of one listing against one version of the user's verified profile (Phase 3)."""
+
+    listing = models.ForeignKey(JobListing, on_delete=models.CASCADE, related_name="matches")
+    search_profile = models.ForeignKey(
+        "preferences.CareerSearchProfile", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    profile_version = models.PositiveIntegerField()
+    score = models.PositiveSmallIntegerField()
+    category = models.CharField(max_length=20, choices=MatchCategory.choices)
+    report = models.JSONField()
+    explanation_source = models.CharField(max_length=13)  # "llm" | "deterministic"
+    workflow = models.ForeignKey(
+        "agents.AgentWorkflow", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    computed_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-computed_at"]
+        indexes = [models.Index(fields=["owner", "listing", "-computed_at"]), models.Index(fields=["owner", "score"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "listing", "profile_version", "search_profile"], name="unique_job_match"
+            ),
+            # NULLs are distinct in unique constraints, so the "no search profile" case needs its own.
+            models.UniqueConstraint(
+                fields=["owner", "listing", "profile_version"],
+                condition=models.Q(search_profile__isnull=True),
+                name="unique_job_match_without_profile",
+            ),
+        ]

@@ -19,7 +19,7 @@ Each phase ends with a working, tested vertical slice. A phase is complete only 
 | 0 | Design docs and framework-independent core | Docs reviewed; pure-Python resume extraction tested | **Done** |
 | 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | **Done in code**: backend tested; frontend written and type-checked, not yet built or rendered (no npm access in the build sandbox) |
 | 2 | Job discovery engine | Jobs discovered from at least two permitted methods, with provenance, filters, and deduplication | **Backend done** (Greenhouse, Lever, link import, manual entry, demo data); Ashby pending review; frontend screens written and type-checked, not yet rendered |
-| 3 | Multi-agent system | One natural-language request runs a real workflow with live agent status | Not started |
+| 3 | Multi-agent system | One natural-language request runs a real workflow with live agent status | **Backend done** with the Gemini adapter and the labeled mock provider; the Gemini adapter is tested against API-shaped fakes only (no network from the build sandbox); frontend screens are built separately |
 | 4 | Resume tailoring | Truthful job-specific resume with explained changes; original reused when it fits | Not started |
 | 5 | Application preparation | Complete package reviewed and approved per application; tracked status | Not started |
 | 6 | Automation and integrations | Browser-assisted autofill on supported pages; user keeps final control | Not started |
@@ -108,6 +108,20 @@ Original plan:
 - Jobs list with filters and detail pages; save and reject.
 
 ## Phase 3: Multi-agent system
+
+Status as of the Phase 3 backend delivery:
+
+| Item | Status |
+|---|---|
+| Models | Done: `AgentConversation`, `AgentMessage`, `AgentWorkflow`, `AgentTask`, `AgentExecution`, `AgentWorkflowEvent`, `LLMUsage`, `AgentSettings`, `JobMatch`. Agent definitions are code; tool calls and approval requests are not persisted (no approvals before Phase 5). |
+| Framework-free `ai/` package | Done: provider protocol, Gemini REST adapter, mock provider, registry; dataclass contracts with a JSON-schema-subset validator (instead of Pydantic, see [AGENT_ARCHITECTURE.md 11.1](AGENT_ARCHITECTURE.md#111-deviations-from-the-design)); versioned prompts with hashes; rule-based intent parser; deterministic scorer; deterministic planner |
+| Executor | Done: DAG over task rows with row locks, bounded concurrency, retries with backoff and jitter, idempotent delivery, cancellation, manual retry, sweeper (Celery Beat, 60 s), queue `agents` |
+| Agents | Done: intent parser, profile loader, preference loader, job discovery (per source), deduplication, prefilter, job matching (LLM on the shortlist with a claim filter), QA review, report compiler. Later-phase outcomes appear as skipped tasks. |
+| API | Done: chat, conversations, workflows, cancel, retry, events, SSE stream (ASGI and WSGI), activity, agent catalog, settings, usage; jobs `match` field, `/jobs/{id}/match/`, `ordering=-match_score`, `min_score`; dashboard metrics; export and deletion |
+| Tests | Unit tests for every `ai/` module and tool permissions; API tests for the full workflow, failing source (Scenario I), retry without duplicate matches (Scenario J), manual retry, cancel, prompt injection, LLM failure, budget, clarification, isolation, events, SSE, usage, settings, jobs matching fields |
+| Not done | OpenAI and Anthropic adapters; evaluation harness and datasets; Redis pub/sub wake-ups for SSE (it polls); OpenTelemetry traces; a real Gemini call (blocked by the sandbox proxy); Celery with a real broker was not run (tests and the live check use eager mode); skipping companies already applied to (needs Phase 5 applications); per-user scoring weights (the scorer accepts weights; there is no setting yet) |
+
+Original plan:
 
 - `AgentDefinition`, `AgentWorkflow`, `AgentTask`, `AgentExecution`, `AgentToolExecution`, `AgentWorkflowEvent`, `AgentError`, `AgentApprovalRequest`, `LLMUsage`.
 - Provider abstraction with OpenAI, Anthropic, Gemini adapters and the mock provider.

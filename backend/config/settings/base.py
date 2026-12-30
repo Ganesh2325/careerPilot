@@ -6,7 +6,7 @@ import importlib.util
 from datetime import timedelta
 from pathlib import Path
 
-from config.env import database_from_url, env_bool, env_int, env_list, env_str
+from config.env import database_from_url, env_bool, env_int, env_json, env_list, env_str
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "apps.preferences",
     "apps.resumes",
     "apps.jobs",
+    "apps.agents",
     "apps.dashboard",
 ]
 
@@ -147,11 +148,13 @@ CELERY_TASK_ROUTES = {
     # Named explicitly: unrouted tasks go to Celery's built-in "celery" queue, which the Compose worker
     # (-Q default,extraction) does not consume. A dedicated "connectors" queue needs a worker change first.
     "apps.jobs.tasks.*": {"queue": "default"},
+    "apps.agents.tasks.*": {"queue": "agents"},
 }
 CELERY_BEAT_SCHEDULE = {
     "purge-deleted-resumes": {"task": "apps.resumes.tasks.purge_deleted_resumes", "schedule": 60 * 60 * 6},
     "recover-stuck-extractions": {"task": "apps.resumes.tasks.recover_stuck_extractions", "schedule": 60 * 5},
     "mark-stale-job-listings": {"task": "apps.jobs.tasks.mark_stale_listings", "schedule": 60 * 60 * 6},
+    "sweep-agent-tasks": {"task": "apps.agents.tasks.sweep_agent_tasks", "schedule": 60},
 }
 
 # Job sources (see docs/integrations.md). The mock source serves fictional demo jobs only.
@@ -160,6 +163,28 @@ JOB_SOURCES_HTTP_TIMEOUT = float(env_int("JOB_SOURCES_HTTP_TIMEOUT", 15))
 JOB_SOURCES_USER_AGENT = env_str(
     "JOB_SOURCES_USER_AGENT", "CareerPilotBot/0.1 (+https://github.com/Ganesh2325/careerPilot)"
 )
+
+# LLM providers and agents (see docs/AGENT_ARCHITECTURE.md). The key is a secret: environment only, never
+# committed, never logged. LLM_PROVIDER: "gemini" (needs GEMINI_API_KEY) or "mock"; empty picks gemini when a
+# key is set, else mock. Default model names were taken from the google-gemini/cookbook "Choose a model"
+# section on 2026-12-30 (ai.google.dev itself was not reachable from the build environment).
+LLM_PROVIDER = env_str("LLM_PROVIDER", "")
+GEMINI_API_KEY = env_str("GEMINI_API_KEY", "")
+GEMINI_MODEL_FAST = env_str("GEMINI_MODEL_FAST", "gemini-3.5-flash-lite")
+GEMINI_MODEL_STANDARD = env_str("GEMINI_MODEL_STANDARD", "gemini-helium")
+LLM_TIMEOUT_S = env_int("LLM_TIMEOUT_S", 20)
+# USD per million tokens, by model. gemini-helium and gemini-4-hydrogen prices are from the same cookbook page;
+# gemini-3.5-flash-lite had no published price there, so it is not listed and its calls are costed at 0.
+LLM_PRICING_USD_PER_MTOK = env_json(
+    "LLM_PRICING_USD_PER_MTOK",
+    {
+        "gemini-helium": {"input": 1.5, "output": 7.5},
+        "gemini-4-hydrogen": {"input": 1.5, "output": 7.5},
+        "gemini-4-neon": {"input": 3.0, "output": 15.0},
+    },
+)
+AGENT_MAX_CONCURRENCY = max(1, min(env_int("AGENT_MAX_CONCURRENCY", 8), 8))
+AGENT_SSE_WSGI_MAX_SECONDS = float(env_int("AGENT_SSE_WSGI_MAX_SECONDS", 55))
 
 # Email
 EMAIL_BACKEND = env_str("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
@@ -193,6 +218,7 @@ REST_FRAMEWORK = {
         "upload": env_str("THROTTLE_UPLOAD", "20/hour"),
         "jobs_search": env_str("THROTTLE_JOBS_SEARCH", "30/hour"),
         "jobs_import": env_str("THROTTLE_JOBS_IMPORT", "60/hour"),
+        "agent_chat": env_str("THROTTLE_AGENT_CHAT", "60/hour"),
     },
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
 }

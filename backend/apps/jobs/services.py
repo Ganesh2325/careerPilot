@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models import Case, Count, Exists, OuterRef, Q, QuerySet, Subquery, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
@@ -53,6 +53,7 @@ from .models import (
     JobBoardSubscription,
     JobDeduplicationRecord,
     JobListing,
+    JobMatch,
     JobSearchRun,
     JobSourceReference,
     ListingStatus,
@@ -87,6 +88,29 @@ def _pending_duplicates(field: str) -> Exists:
     )
 
 
+def _match_subquery(user: Any) -> QuerySet[JobMatch]:
+    """Matches of the outer listing, best first: the default search profile's newest, then any newest."""
+    default_profile = (
+        CareerSearchProfile.objects.for_user(user).filter(is_default=True).values_list("pk", flat=True).first()
+    )
+    matches = JobMatch.objects.filter(owner=user, listing=OuterRef("pk"))
+    if default_profile is None:
+        return matches.order_by("-computed_at")
+    return matches.order_by(Case(When(search_profile_id=default_profile, then=0), default=1), "-computed_at")
+
+
+def latest_match(user: Any, listing: JobListing) -> JobMatch | None:
+    default_profile = (
+        CareerSearchProfile.objects.for_user(user).filter(is_default=True).values_list("pk", flat=True).first()
+    )
+    matches = JobMatch.objects.for_user(user).filter(listing=listing)
+    if default_profile is not None:
+        return matches.order_by(
+            Case(When(search_profile_id=default_profile, then=0), default=1), "-computed_at"
+        ).first()
+    return matches.order_by("-computed_at").first()
+
+
 def listings_for(user: Any) -> QuerySet[JobListing]:
     refs = (
         JobSourceReference.objects.filter(listing=OuterRef("pk"))
@@ -95,10 +119,14 @@ def listings_for(user: Any) -> QuerySet[JobListing]:
         .annotate(n=Count("pk"))
         .values("n")
     )
+    matches = _match_subquery(user)
     return JobListing.objects.for_user(user).annotate(
         sources_count=Coalesce(Subquery(refs), 0),
         pending_out=_pending_duplicates("listing"),
         pending_in=_pending_duplicates("other_listing"),
+        match_score=Subquery(matches.values("score")[:1]),
+        match_category=Subquery(matches.values("category")[:1]),
+        match_computed_at=Subquery(matches.values("computed_at")[:1]),
     )
 
 
@@ -723,9 +751,21 @@ def _source_result(key: str, status_: str, **extra: Any) -> dict[str, Any]:
 
 
 def _run_source(
-    user: Any, registry: SourceRegistry, key: str, base: SourceQuery, boards: list[JobBoardSubscription], now: datetime
+    user: Any,
+    registry: SourceRegistry,
+    key: str,
+    base: SourceQuery,
+    boards: list[JobBoardSubscription],
+    now: datetime,
+    *,
+    collect: list[str] | None = None,
+    max_jobs: int | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """Run one source. Never raises: failures are returned as a classified result."""
+    """Run one source. Never raises: failures are returned as a classified result.
+
+    ``collect`` receives the id of every listing the source produced (new or existing); ``max_jobs``
+    stops storing after that many matching jobs.
+    """
     try:
         adapter = registry.get(key)
     except SourceError as exc:
@@ -757,14 +797,18 @@ def _run_source(
                 for job in page.jobs:
                     if not matches_query(job, query, now):
                         continue
-                    _, outcome = upsert_job(user, job, now=now)
+                    if max_jobs is not None and counts["new"] + counts["duplicates"] >= max_jobs:
+                        break
+                    listing, outcome = upsert_job(user, job, now=now)
+                    if collect is not None and str(listing.pk) not in collect:
+                        collect.append(str(listing.pk))
                     if outcome == UpsertOutcome.NEW:
                         counts["new"] += 1
                     else:
                         counts["duplicates"] += 1
                         updated += outcome == UpsertOutcome.UPDATED
                 cursor = page.next_cursor
-                if not cursor:
+                if not cursor or (max_jobs is not None and counts["new"] + counts["duplicates"] >= max_jobs):
                     break
         except SourceError as exc:
             errors.append((query.board_token, exc.code, exc.message))
@@ -783,6 +827,64 @@ def _run_source(
         error_message=message,
         **counts,
     ), updated
+
+
+@dataclass(frozen=True)
+class SingleSourceResult:
+    result: dict[str, Any]  # same shape as one entry of JobSearchRun.sources
+    updated: int
+    listing_ids: list[str]
+
+
+def searchable_sources(user: Any) -> tuple[list[str], list[dict[str, Any]]]:
+    """(keys that can run now, skipped results for sources that cannot), for agent workflows."""
+    registry = sources.get_registry()
+    boards = set(JobBoardSubscription.objects.for_user(user).values_list("source_key", flat=True))
+    runnable, skipped = [], []
+    for adapter in registry.enabled():
+        meta = adapter.get_source_metadata()
+        if not meta.supports_search:
+            continue
+        if meta.requires_board_token and meta.key not in boards:
+            skipped.append(
+                _source_result(
+                    meta.key,
+                    "skipped",
+                    error_code="no_board_subscriptions",
+                    error_message="Add a company board to search it.",
+                )
+            )
+            continue
+        runnable.append(meta.key)
+    return runnable, skipped
+
+
+def search_single_source(
+    user: Any,
+    source_key: str,
+    *,
+    keywords: list[str] | None = None,
+    locations: list[str] | None = None,
+    freshness_days: int | None = None,
+    max_jobs: int | None = None,
+    now: datetime | None = None,
+) -> SingleSourceResult:
+    """Search one source for the user and store what it finds (used by the job discovery agent).
+
+    Same rules as a search run: local keyword, location, and freshness filtering; never raises for a
+    source failure (the result carries the classified error).
+    """
+    now = now or timezone.now()
+    registry = sources.get_registry()
+    base = SourceQuery(
+        keywords=tuple(_clean_list(keywords)),
+        locations=tuple(_clean_list(locations)),
+        freshness_days=freshness_days,
+    )
+    boards = list(JobBoardSubscription.objects.for_user(user).filter(source_key=source_key))
+    collected: list[str] = []
+    result, updated = _run_source(user, registry, source_key, base, boards, now, collect=collected, max_jobs=max_jobs)
+    return SingleSourceResult(result=result, updated=updated, listing_ids=collected)
 
 
 def execute_search_run(run_id: Any) -> None:

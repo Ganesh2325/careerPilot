@@ -84,6 +84,7 @@ Job data is owned per user: each user has their own copy of every listing, and a
 |---|---|---|
 | GET | `` (root) | Paginated listings. Filters below. |
 | GET | `{id}/` | Listing detail. |
+| GET | `{id}/match/` | The latest fit estimate (MatchReport, see the Agent section) for the user's default search profile, else the newest for any profile. `404 no_match` when no workflow has evaluated the job. |
 | POST | `{id}/save/`, `{id}/unsave/` | Save or unsave. Returns detail. |
 | POST | `{id}/reject/` | Reject; body `{"reason"?: str}` (max 500). Rejected jobs are hidden from the list by default and are not resurfaced by later searches. Returns detail. |
 | POST | `{id}/restore/` | Undo a rejection. Returns detail. |
@@ -97,7 +98,7 @@ Job data is owned per user: each user has their own copy of every listing, and a
 | POST | `search/` | Start a search run. Body `{"search_profile_id"?, "keywords"?: [str], "locations"?: [str], "freshness_days"?: 1-365, "sources"?: [str]}`. `202` with the run. Requires a verified email (`403 email_not_verified`). Errors: `400 unknown_source`, `400 source_not_searchable`, `404` for another user's search profile. Throttle scope `jobs_search` (30/hour). |
 | GET | `search-runs/`, `search-runs/{id}/` | Paginated runs, newest first, and one run. |
 
-**List filters:** `q` (title, company, or skills contain), `company` (contains), `location` (contains), `work_mode` (comma-separated: `remote,hybrid,onsite,unknown`), `source` (listing has a reference from this source key), `freshness_days` (posted within N days; listings with an unknown posting date are excluded when this is set), `status` and `user_state` (comma-separated), `include_rejected` (default `false`; also implied by `user_state=rejected`), `ordering` (`-first_discovered_at` default, `-posted_at` with unknown dates last, `title`), `page`, `page_size` (max 100). Unknown filter values return `400` (`invalid_filter` or `validation_error`).
+**List filters:** `q` (title, company, or skills contain), `company` (contains), `location` (contains), `work_mode` (comma-separated: `remote,hybrid,onsite,unknown`), `source` (listing has a reference from this source key), `freshness_days` (posted within N days; listings with an unknown posting date are excluded when this is set), `status` and `user_state` (comma-separated), `include_rejected` (default `false`; also implied by `user_state=rejected`), `min_score` (0-100; only listings whose latest match has at least this score), `ordering` (`-first_discovered_at` default, `-posted_at` with unknown dates last, `-match_score` with unevaluated listings last, `title`), `page`, `page_size` (max 100). Unknown filter values return `400` (`invalid_filter` or `validation_error`).
 
 **Listing (list and detail):**
 
@@ -113,9 +114,13 @@ Job data is owned per user: each user has their own copy of every listing, and a
   "posted_at": "ISO 8601 or null", "first_discovered_at": "ISO 8601", "last_verified_at": "ISO 8601 or null",
   "freshness": {"status": "new|recent|older|unknown_posting_date", "age_days": 1, "is_stale": false},
   "status": "active|stale|closed|unknown", "user_state": "discovered|saved|rejected",
-  "excluded_company": false, "has_probable_duplicates": false, "created_at": "ISO 8601"
+  "excluded_company": false, "has_probable_duplicates": false,
+  "match": {"score": 72, "category": "good", "computed_at": "ISO 8601"},
+  "created_at": "ISO 8601"
 }
 ```
+
+- `match` is the latest fit estimate for the user's default search profile, else the newest for any profile; `null` until an agent workflow has evaluated the listing.
 
 - `salary` is `null` unless the posting states an amount; `period` is `null` when the posting does not say per year, month, or hour. `experience` fields are `null` when not stated.
 - `posted_at` is only what the source states. It is never filled with the discovery time.
@@ -143,10 +148,119 @@ Detail adds `description_text` (plain text), `rejection_reason`, `source_referen
 - Per source, `fetched` counts jobs the source returned, `new` the listings created, and `duplicates` the jobs that matched an existing listing. In `totals`, `updated` counts jobs seen again through the same source reference and `duplicates` counts jobs merged into a listing from another source.
 - A source that fails is `failed` with a classified `error_code` (`source_unavailable`, `rate_limited`, `not_found`, `invalid_response`, `internal_error`); the other sources still run and the run ends `completed_with_errors`. When only some boards of a source fail, the source is `completed` with `error_code: "partial_failure"`. The run is `failed` only when every attempted source failed.
 
+## Agent: `/api/v1/agent/`
+
+All endpoints need authentication and are owner-scoped: another user's ids return `404`. Starting work (`chat/`, `tasks/{id}/retry/`) also needs a verified email (`403 email_not_verified`). Text fields are plain text.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `chat/` | Body `{"message": str (1-4000), "conversation_id"?: uuid, "search_profile_id"?: uuid}`. `202` `{"conversation_id", "user_message": Message, "assistant_message": Message, "workflow": WorkflowSummary}`; the assistant message states the interpretation and the plan. `200` with `"workflow": null` when the message names no role and there is no search profile with target titles (the assistant asks which roles). `404` for another user's conversation or search profile. Throttle scope `agent_chat` (60/hour). |
+| GET | `conversations/` | Paginated `{"id", "title", "last_message_at", "created_at"}`, newest first. |
+| GET | `conversations/{id}/` | `{"id", "title", "messages": [Message], "created_at"}`. |
+| GET | `workflows/` | Paginated WorkflowSummary, newest first. |
+| GET | `workflows/{id}/` | WorkflowDetail. |
+| POST | `workflows/{id}/cancel/` | Request cancellation; pending steps are cancelled, running steps stop at their next checkpoint, completed results are kept. Returns WorkflowDetail. Idempotent; a finished workflow is returned unchanged. |
+| POST | `tasks/{id}/retry/` | Retry a `failed` task: it and the steps downstream of it run again. Returns WorkflowDetail. `409 task_not_failed`, `409 workflow_cancelled`. |
+| GET | `workflows/{id}/events/?after=<int>` | `{"events": [Event], "next_after": int, "workflow_status": str}`, at most 200 events after `after` (default 0). Polling fallback for the stream. |
+| GET | `workflows/{id}/stream/` | `text/event-stream`. Frames `id: <sequence>\nevent: <type>\ndata: <json Event>\n\n`, starting with `retry: 3000`. Resumes after the `Last-Event-ID` header or `?after=`. Heartbeat comment (`: heartbeat`) every 15 s. Closes when the workflow is terminal and every event was sent. Under WSGI one response lasts at most 55 s (`AGENT_SSE_WSGI_MAX_SECONDS`); reconnect with `Last-Event-ID`. Needs the `Authorization: Bearer` header, so use `fetch` streaming rather than `EventSource`. |
+| GET | `activity/` | `{"workflows_running": int, "agents": [{"name", "title", "kind", "status": "idle\|running\|waiting\|failed", "current_task": Task\|null, "last_completed_at", "success_rate_7d": float\|null, "runs_7d": int}], "recent_tasks": [Task]}` (30 most recently updated). |
+| GET | `agents/` | `[{"name", "title", "description", "kind": "deterministic\|llm\|hybrid", "permissions": [str], "timeout_s", "max_attempts", "enabled": bool, "phase": int}]`. Later-phase agents are listed with `enabled: false`. |
+| GET, PUT | `settings/` | `{"enabled_agents": [str], "enabled_sources": [str], "max_jobs_per_run" (1-200), "min_match_score" (0-100), "max_shortlist" (1-50), "llm_explanations_enabled": bool, "daily_token_budget" (0-10,000,000), "concurrency" (1-8)}`. PUT takes the full object. `enabled_sources: []` means every available source. Only `job_matching` can be removed from `enabled_agents` (`400 agent_required` otherwise); later-phase agents cannot be added (`400 agent_not_available`); unknown sources give `400 unknown_source`. |
+| GET | `usage/?days=7` | `{"provider": {"name", "model_fast", "model_standard", "is_mock", "configured"}, "totals": {"input_tokens", "output_tokens", "estimated_cost_usd": str}, "by_agent": [{"agent_name", "calls", "input_tokens", "output_tokens", "estimated_cost_usd"}], "by_day": [{"date", "input_tokens", "output_tokens", "estimated_cost_usd"}], "today_tokens": int, "daily_token_budget": int}`. `days` 1-90. |
+
+**Message:** `{"id", "role": "user|assistant|system", "content", "workflow_id": uuid|null, "created_at"}`.
+
+**WorkflowSummary:**
+
+```json
+{
+  "id": "uuid", "title": "Job search: Backend Developer",
+  "status": "planning|running|completed|completed_with_errors|failed|cancelled",
+  "user_message": "...", "intent": "SearchIntent|null", "intent_source": "llm|rules|null",
+  "stages": [{"key": "understanding_request", "label": "Understanding request", "status": "pending|running|completed|failed|skipped"}],
+  "progress": {"completed": 9, "total": 9},
+  "provider": {"name": "mock", "model": "mock-deterministic-v1", "is_mock": true},
+  "cost": {"input_tokens": 4685, "output_tokens": 702, "estimated_cost_usd": "0.000000"},
+  "created_at": "ISO 8601", "started_at": "ISO 8601|null", "completed_at": "ISO 8601|null"
+}
+```
+
+- Stages, in order: `understanding_request` (Understanding request), `loading_profile` (Loading candidate profile), `searching_jobs` (Searching jobs), `removing_duplicates` (Removing duplicates), `evaluating_matches` (Evaluating matches), `quality_checks` (Running quality checks), `compiling_report` (Compiling results), `later_phases` (Applications, outreach, interviews; always `skipped` in Phase 3). A stage is `failed` when any of its tasks failed, `completed` when its tasks finished and at least one completed.
+- `intent_source` is `llm` only when a real model produced the intent; the mock provider and the fallback are `rules`.
+- `progress` counts completed and skipped tasks, excluding later-phase placeholders.
+- `completed_with_errors`: the report was produced but a step failed (for example one source). `failed`: no report.
+
+**WorkflowDetail** = WorkflowSummary + `{"tasks": [Task], "report": Report|null, "error": {"code", "message"}|null, "conversation_id"}`.
+
+**SearchIntent:** `{"roles", "alternative_roles", "locations", "work_modes" (remote|hybrid|onsite), "experience_levels" (fresher|early_career|mid_level|senior), "max_years_experience", "freshness_days", "target_count", "company_include", "company_exclude", "skip_applied": bool, "required_skills", "preferred_skills", "outcomes" (discover|match|prepare_applications|find_contacts|draft_outreach|interview_prep), "notes"}`; list fields are string lists, the others integers or null. Locations use "Remote (India)" for remote roles in India and "Remote" for remote anywhere.
+
+**Task:**
+
+```json
+{
+  "id": "uuid", "key": "discover:mock", "agent_name": "job_discovery", "agent_title": "Job discovery",
+  "title": "Search Demo data (fictional jobs)", "stage": "searching_jobs",
+  "status": "pending|running|completed|failed|retry_scheduled|blocked|awaiting_approval|cancelled|skipped",
+  "depends_on": ["uuid"], "attempt": 1, "max_attempts": 3,
+  "started_at": "ISO 8601|null", "completed_at": "ISO 8601|null", "duration_ms": 60,
+  "summary": "Demo data (fictional jobs): 10 fetched, 3 new, 3 matched the search.",
+  "output_preview": {"fetched": 10, "new": 3, "listing_ids_count": 3},
+  "error": {"code": "source_unavailable", "message": "...", "retryable": true},
+  "llm": {"provider": "mock", "model": "mock-deterministic-v1", "is_mock": true, "input_tokens": 0, "output_tokens": 0}
+}
+```
+
+`output_preview` is at most 2 KB; `error` and `llm` are `null` when not applicable. `blocked` and `awaiting_approval` are reserved for later phases.
+
+**Event:** `{"sequence": int, "type": "workflow.status|task.status|task.progress|workflow.report|message", "task_id": uuid|null, "agent_name": str|null, "payload": object, "created_at"}`. `sequence` increases by one per workflow. Payloads: `workflow.status` `{"status", ...}`; `task.status` `{"task_id", "key", "title", "stage", "status", "attempt", "summary", "error", "task": Task, "next_retry_at"?}` (`task` is the full Task object at that moment, including tasks created when matching is expanded into batches); `task.progress` `{"task_id", "message"}`; `workflow.report` `{"headline", "stats"}`; `message` `{"message_id", "role", "content", "conversation_id"}`.
+
+**MatchReport** (`GET /jobs/{id}/match/` and inside reports):
+
+```json
+{
+  "job_id": "uuid", "score": 70, "category": "strong|good|partial|poor|eligibility_unclear",
+  "components": [{"key": "required_skills", "label": "Required skills", "weight": 30, "score": 57, "evidence": ["Matched 4 of 7 required skills."]}],
+  "matched_skills": ["Java"], "missing_required_skills": ["Kafka"], "missing_preferred_skills": [],
+  "experience": {"required_min_years": 2, "required_max_years": null, "candidate_years": null, "fit": "meets|below|above|unknown", "detail": "..."},
+  "location": {"fit": true, "detail": "..."}, "salary": {"fit": null, "detail": "..."},
+  "eligibility_concerns": [], "reasons_for": ["..."], "reasons_against": ["..."],
+  "confidence": "high|medium|low", "explanation": "...", "explanation_source": "llm|deterministic",
+  "cited_fact_ids": ["uuid"], "profile_version": 3, "computed_at": "ISO 8601",
+  "disclaimer": "Fit estimate based on your verified profile. Not a prediction of interview or hiring outcomes."
+}
+```
+
+Component keys and weights: `required_skills` 30, `responsibilities` 20, `experience` 20, `projects` 10, `location` 10, `optional_skills` 10. Categories: strong ≥ 80, good 65-79, partial 45-64, poor < 45; `eligibility_unclear` when the job states work-authorization, sponsorship, clearance, or citizenship requirements that the search profile does not answer. A skill the job asks for that is not verified is listed as missing, never as matched. `explanation_source` is `llm` only when a real model's explanation passed the claim filter.
+
+**Report:**
+
+```json
+{
+  "headline": "...", "overview": "...", "narrative_source": "llm|deterministic",
+  "interpretation": {"roles": [], "locations": [], "work_modes": [], "experience": "fresher, up to 2 years|null", "freshness_days": null, "target_count": 30, "skills": [], "notes": []},
+  "stats": {"sources_searched": 1, "sources_failed": 0, "jobs_fetched": 10, "new_jobs": 3, "duplicates_removed": 0, "filtered_out": 1, "evaluated": 2, "shortlisted": 2},
+  "top_matches": [{"job_id", "title", "company_name", "location_text", "work_mode", "apply_url", "posted_at", "freshness_status", "score", "category", "matched_skills", "missing_required_skills", "reasons_for", "reasons_against", "explanation", "explanation_source", "confidence"}],
+  "other_evaluated": [{"job_id", "title", "company_name", "score", "category", "primary_reason"}],
+  "filtered_out": [{"job_id", "title", "company_name", "reason"}],
+  "skill_gaps": [{"skill": "Kafka", "jobs_requiring": 1}],
+  "sources": [{"key": "mock", "name": "...", "status": "completed|failed|skipped|cancelled", "fetched": 10, "new": 3, "error_code": null, "error_message": null}],
+  "qa": {"passed": true, "checks": [{"name": "verified_facts_only", "passed": true, "detail": "..."}]},
+  "recommendations": ["..."], "limitations": ["..."],
+  "skipped_outcomes": [{"outcome": "prepare_applications", "available_in_phase": 5}],
+  "next_steps": [{"title": "Review your shortlisted jobs", "href": "/jobs?ordering=-match_score"}],
+  "cost": {"input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": "0.000000"},
+  "generated_at": "ISO 8601"
+}
+```
+
+- `jobs_fetched` counts what sources returned; `new_jobs` the listings created; `duplicates_removed` listings seen through several sources plus probable duplicates set aside; `filtered_out` the prefilter's removals (each with a reason).
+- The shortlist is the highest scores at or above `min_match_score`, at most `min(max_shortlist, target_count)`. `qa.passed` is set by the QA step and cannot be overridden.
+- `limitations` always states that scores are fit estimates, and states when the mock provider was used, when the budget ran out, when AI explanations were discarded by the claim filter, when a step failed, and when a request could not be honored (for example skipping companies already applied to, which needs Phase 5).
+
 ## Dashboard and health
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/dashboard/summary/` | Counts, next actions, recent activity. `pipeline.jobs_discovered` is tracked from Phase 2: `{"value": <listings not rejected>, "tracked": true, "available_in_phase": 2}`. Metrics that are not recorded yet return `{"value": null, "tracked": false, "available_in_phase": n}`. Next action `run_job_search` appears when the user has a search profile but no listings. |
+| GET | `/api/v1/dashboard/summary/` | Counts, next actions, recent activity. `pipeline.jobs_discovered` is tracked from Phase 2: `{"value": <listings not rejected>, "tracked": true, "available_in_phase": 2}`. From Phase 3 `pipeline.relevant_opportunities` (listings not rejected whose latest match is at least `min_match_score`) and `pipeline.shortlisted` (distinct existing, non-rejected jobs in any workflow report's shortlist) are tracked; `recent_activity` includes workflow starts and completions and "Search report ready" items. Metrics that are not recorded yet return `{"value": null, "tracked": false, "available_in_phase": n}`. Next action `run_job_search` appears when the user has a search profile but no listings. |
 | GET | `/api/v1/health/live/` | Process is up. No auth. |
-| GET | `/api/v1/health/ready/` | Database, cache, object storage, task queue, AI provider status. `503` when a required dependency fails. |
+| GET | `/api/v1/health/ready/` | Database, cache, object storage, task queue, AI provider status. `503` when a required dependency fails. `ai_provider` is `ok` with `provider`, `model_fast`, `model_standard` when an LLM is configured (no network call is made), otherwise `not_configured` (the mock provider is in use); it never makes the service degraded. |

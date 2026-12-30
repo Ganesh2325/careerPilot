@@ -124,8 +124,9 @@ def test_mock_search_stores_labeled_demo_jobs(client: APIClient) -> None:
         "id", "title", "company_name", "location_text", "work_mode", "employment_type", "experience", "salary",
         "skills", "source", "sources_count", "apply_url", "source_url", "posted_at", "first_discovered_at",
         "last_verified_at", "freshness", "status", "user_state", "excluded_company", "has_probable_duplicates",
-        "created_at",
+        "match", "created_at",
     }  # fmt: skip
+    assert job["match"] is None  # no workflow has evaluated it yet
     assert job["source"] == {"key": "mock", "name": mock.METADATA.name, "is_mock": True}
     assert job["work_mode"] == "hybrid"
     assert job["experience"] == {"min_years": 2, "max_years": None, "text": "2+ years of backend experience"}

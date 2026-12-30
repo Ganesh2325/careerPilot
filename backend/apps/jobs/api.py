@@ -32,6 +32,7 @@ from .models import (
 
 ORDERINGS = {
     "-posted_at": [F("posted_at").desc(nulls_last=True), "-first_discovered_at", "-created_at"],
+    "-match_score": [F("match_score").desc(nulls_last=True), "-first_discovered_at", "-created_at"],
     "-first_discovered_at": ["-first_discovered_at", "-created_at"],
     "title": ["title", "-first_discovered_at"],
 }
@@ -48,6 +49,7 @@ class JobListingSerializer(serializers.ModelSerializer):
     freshness = serializers.SerializerMethodField()
     excluded_company = serializers.SerializerMethodField()
     has_probable_duplicates = serializers.SerializerMethodField()
+    match = serializers.SerializerMethodField()
 
     class Meta:
         model = JobListing
@@ -73,6 +75,7 @@ class JobListingSerializer(serializers.ModelSerializer):
             "user_state",
             "excluded_company",
             "has_probable_duplicates",
+            "match",
             "created_at",
         ]
 
@@ -110,6 +113,18 @@ class JobListingSerializer(serializers.ModelSerializer):
 
     def get_has_probable_duplicates(self, obj: JobListing) -> bool:
         return bool(getattr(obj, "pending_out", False) or getattr(obj, "pending_in", False))
+
+    def get_match(self, obj: JobListing) -> dict[str, Any] | None:
+        """Latest fit estimate (default search profile first). Null until a workflow has evaluated the job."""
+        score = getattr(obj, "match_score", None)
+        if score is None:
+            return None
+        computed = getattr(obj, "match_computed_at", None)
+        return {
+            "score": int(score),
+            "category": obj.match_category,  # type: ignore[attr-defined]
+            "computed_at": serializers.DateTimeField().to_representation(computed) if computed else None,
+        }
 
 
 class JobDetailSerializer(JobListingSerializer):
@@ -209,6 +224,7 @@ class ListFilterSerializer(serializers.Serializer):
     status = serializers.CharField(required=False, max_length=100)
     user_state = serializers.CharField(required=False, max_length=100)
     include_rejected = serializers.BooleanField(required=False, default=False)
+    min_score = serializers.IntegerField(required=False, min_value=0, max_value=100)
     ordering = serializers.ChoiceField(choices=list(ORDERINGS), required=False, default="-first_discovered_at")
 
 
@@ -264,7 +280,11 @@ class JobListView(generics.ListAPIView):
             OpenApiParameter(name, str)
             for name in ("q", "company", "location", "work_mode", "source", "status", "user_state", "ordering")
         ]
-        + [OpenApiParameter("freshness_days", int), OpenApiParameter("include_rejected", bool)]
+        + [
+            OpenApiParameter("freshness_days", int),
+            OpenApiParameter("include_rejected", bool),
+            OpenApiParameter("min_score", int),
+        ]
     )
     def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         return super().get(request, *args, **kwargs)
@@ -298,6 +318,8 @@ class JobListView(generics.ListAPIView):
             qs = qs.filter(user_state__in=states)
         if not f["include_rejected"] and UserState.REJECTED not in states:
             qs = qs.exclude(user_state=UserState.REJECTED)
+        if f.get("min_score") is not None:
+            qs = qs.filter(match_score__gte=f["min_score"])
         return qs.order_by(*ORDERINGS[f["ordering"]])
 
 
@@ -305,6 +327,16 @@ class JobDetailView(APIView):
     @extend_schema(responses={200: JobDetailSerializer})
     def get(self, request: Request, job_id: str) -> Response:
         return detail_response(request, services.get_listing(request.user, job_id))
+
+
+class JobMatchView(APIView):
+    @extend_schema(responses={200: dict})
+    def get(self, request: Request, job_id: str) -> Response:
+        listing = services.get_listing(request.user, job_id)
+        match = services.latest_match(request.user, listing)
+        if match is None:
+            raise DomainError("no_match", "This job has not been evaluated yet.", status_code=status.HTTP_404_NOT_FOUND)
+        return Response(match.report)
 
 
 class JobSaveView(APIView):

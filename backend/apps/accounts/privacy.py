@@ -35,10 +35,21 @@ def _rows(queryset: Any, exclude: tuple[str, ...] = ()) -> list[dict[str, Any]]:
 
 
 def collect_user_data(user: User) -> dict[str, Any]:
+    from apps.agents.models import (
+        AgentConversation,
+        AgentExecution,
+        AgentMessage,
+        AgentSettings,
+        AgentTask,
+        AgentWorkflow,
+        AgentWorkflowEvent,
+        LLMUsage,
+    )
     from apps.jobs.models import (
         JobBoardSubscription,
         JobDeduplicationRecord,
         JobListing,
+        JobMatch,
         JobSearchRun,
         JobSourceReference,
     )
@@ -63,6 +74,15 @@ def collect_user_data(user: User) -> dict[str, Any]:
         "job_source_references": _rows(JobSourceReference.objects.filter(owner=user), exclude=("owner",)),
         "job_deduplication_records": _rows(JobDeduplicationRecord.objects.filter(owner=user), exclude=("owner",)),
         "job_search_runs": _rows(JobSearchRun.objects.filter(owner=user), exclude=("owner",)),
+        "job_matches": _rows(JobMatch.objects.filter(owner=user), exclude=("owner",)),
+        "agent_settings": _rows(AgentSettings.objects.filter(owner=user), exclude=("owner",)),
+        "agent_conversations": _rows(AgentConversation.objects.filter(owner=user), exclude=("owner",)),
+        "agent_messages": _rows(AgentMessage.objects.filter(owner=user), exclude=("owner",)),
+        "agent_workflows": _rows(AgentWorkflow.objects.filter(owner=user), exclude=("owner",)),
+        "agent_tasks": _rows(AgentTask.objects.filter(owner=user), exclude=("owner",)),
+        "agent_executions": _rows(AgentExecution.objects.filter(owner=user), exclude=("owner",)),
+        "agent_workflow_events": _rows(AgentWorkflowEvent.objects.filter(owner=user), exclude=("owner",)),
+        "llm_usage": _rows(LLMUsage.objects.filter(owner=user), exclude=("owner",)),
         "audit_log": _rows(AuditLog.objects.filter(actor=user), exclude=("actor",)),
     }
 

@@ -52,6 +52,26 @@ def _queue() -> str:
     return f"{len(replies)} worker(s)"
 
 
+def _ai_provider() -> dict[str, str]:
+    """Configuration only; no network call is made."""
+    from apps.agents.llm import provider_info
+
+    info = provider_info()
+    if info.configured:
+        return {
+            "status": "ok",
+            "detail": f"{info.name} configured (fast: {info.model_fast}, standard: {info.model_standard})",
+            "provider": info.name,
+            "model_fast": info.model_fast,
+            "model_standard": info.model_standard,
+        }
+    if info.name == "gemini":
+        return {"status": "not_configured", "detail": "LLM_PROVIDER is gemini but GEMINI_API_KEY is empty."}
+    if info.name == "unknown":
+        return {"status": "not_configured", "detail": "LLM_PROVIDER has an unknown value."}
+    return {"status": "not_configured", "detail": "No LLM configured; the labeled mock provider is used."}
+
+
 class LiveView(APIView):
     permission_classes = [AllowAny]
     authentication_classes: list[type] = []
@@ -74,7 +94,7 @@ class ReadyView(APIView):
             "cache": _check(_cache),
             "object_storage": _check(_storage),
             "task_queue": _check(_queue),
-            "ai_provider": {"status": "not_configured", "detail": "LLM providers arrive in Phase 3."},
+            "ai_provider": _ai_provider(),
         }
         required = ("database", "cache", "object_storage", "task_queue")
         healthy = all(checks[name]["status"] == "ok" for name in required)
