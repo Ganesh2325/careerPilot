@@ -13,6 +13,15 @@ An AI job-application workspace. One orchestrator agent takes a plain-language r
 
 See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for details.
 
+## Run it locally
+
+```bash
+cp .env.example .env              # optional: add GEMINI_API_KEY
+./infrastructure/scripts/run-local.sh
+```
+
+Open http://localhost:3000. Details and the Docker option are in [docs/local-development.md](docs/local-development.md).
+
 ## Documentation
 
 - [Product requirements](docs/PRODUCT_REQUIREMENTS.md)

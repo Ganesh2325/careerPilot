@@ -1,10 +1,27 @@
 # Local Development
 
+## Quick start (no Docker)
+
+Needs Python 3.11+, Node.js 20+ (24 recommended), and macOS, Linux, or WSL on Windows.
+
+```bash
+git clone https://github.com/Ganesh2325/careerPilot.git
+cd careerPilot
+cp .env.example .env    # optional: set GEMINI_API_KEY here to use Gemini instead of the mock AI
+./infrastructure/scripts/run-local.sh
+```
+
+Then open http://localhost:3000, sign up, and copy the verification link from `backend/var/server.log`
+(emails are printed there in local mode). Background tasks run in-process, data is stored in SQLite
+under `backend/var/`, and the demo job source is enabled. `run-local.sh backend` starts only the API
+(docs at http://127.0.0.1:8000/api/v1/docs/).
+
+
 ## Option A: Docker Compose (full stack)
 
 ```bash
 cp .env.example .env          # then set DJANGO_SECRET_KEY
-docker compose up --build     # postgres, redis, minio, migrate, api, worker, beat
+docker compose up --build     # postgres, redis, minio, migrate, api, worker, beat, frontend
 docker compose --profile scan up   # also starts ClamAV; set CLAMAV_HOST=clamav in .env
 ```
 
