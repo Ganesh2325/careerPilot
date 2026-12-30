@@ -16,8 +16,8 @@ Each phase ends with a working, tested vertical slice. A phase is complete only 
 
 | Phase | Goal | Acceptance check | Status |
 |---|---|---|---|
-| 0 | Design docs and framework-independent core | Docs reviewed; pure-Python resume extraction tested | **Done** (this change) |
-| 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | In progress |
+| 0 | Design docs and framework-independent core | Docs reviewed; pure-Python resume extraction tested | **Done** |
+| 1 | Production foundation | New user registers, uploads a resume, reviews extracted data, sets preferences, sees dashboard | **Backend done**; frontend blocked (no npm access in the build sandbox) |
 | 2 | Job discovery engine | Jobs discovered from at least two permitted methods, with provenance, filters, and deduplication | Not started |
 | 3 | Multi-agent system | One natural-language request runs a real workflow with live agent status | Not started |
 | 4 | Resume tailoring | Truthful job-specific resume with explained changes; original reused when it fits | Not started |
@@ -35,8 +35,19 @@ Each phase ends with a working, tested vertical slice. A phase is complete only 
 
 ## Phase 1: Production foundation
 
+Status as of the Phase 1 backend delivery:
+
+| Item | Status |
+|---|---|
+| Backend items 1–9 | Done, except Google OAuth sign-in (needs OAuth client credentials) |
+| Frontend items 1–7 | Not started: npm registry unreachable from the build sandbox |
+| Infrastructure 1–2 | Written; Docker Compose not run (no Docker in the build sandbox) |
+| Infrastructure 3 (CI) | Workflow kept in `infrastructure/ci/` until it is added to `.github/workflows/` through a reviewed change |
+| Tests | Backend and Scenario A API flow done; frontend and Playwright tests wait for the frontend |
+
+
 Backend
-1. Scaffold Django project `config/` with split settings, ASGI, Celery app, structlog, request-ID middleware.
+1. Scaffold Django project `config/` with split settings, ASGI, Celery app, JSON logging, request-ID middleware.
 2. `accounts`: custom `User` (UUID PK, email login), Argon2 hashing, register, login, refresh (rotating, blacklisted), logout, email verification, password reset, consent records, account deletion request.
 3. `profiles`: `CandidateProfile`, `ProfileVersion`, `VerifiedProfessionalFact` (type, payload, source span, verification status, source resume version).
 4. `resumes`: `Resume`, `ResumeVersion` (immutable original), upload endpoint with validation and storage, extraction Celery task wrapping the Phase 0 extractor, extraction review and confirm endpoints.

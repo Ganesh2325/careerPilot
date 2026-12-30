@@ -1,0 +1,9 @@
+# Runtime dependencies. Versions match the release tags the test suite was run against.
+Django==5.2.20
+djangorestframework==3.18.3
+djangorestframework-simplejwt==5.5.1
+PyJWT==2.15.1
+django-cors-headers==4.9.0
+drf-spectacular==0.28.0
+celery==5.6.3
+pypdf==7.4.2

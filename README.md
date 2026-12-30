@@ -7,7 +7,7 @@ An AI job-application workspace. One orchestrator agent takes a plain-language r
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Design docs; framework-independent resume extraction core | Done |
-| 1 | Django API, auth, uploads, profile review, preferences, Next.js onboarding and dashboard | Next |
+| 1 | Django API: auth, consent, uploads, extraction, profile review, preferences, dashboard, privacy | Backend done; Next.js frontend not started |
 | 2–7 | Job discovery, orchestration, tailoring, applications, extension, advanced agents | Planned |
 
 See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for details.
@@ -22,31 +22,34 @@ See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for details
 
 ## What exists today
 
-`backend/` contains the parts of the Resume Intelligence Agent that need no framework or LLM:
+`backend/` is a Django 5.2 + DRF API with Celery workers:
 
-- `common/skills.py`: skill taxonomy with aliases and categories, plus free-text skill detection that avoids common-word false positives.
-- `common/security/url_safety.py`: SSRF-safe validation for user-supplied URLs.
-- `apps/resumes/extraction/`: content-based file validation (PDF, DOCX, TXT; rejects macro-enabled, encrypted, and decompression-bomb files), text extraction with stable line numbers, and a deterministic profile extractor. Every extracted item records the section and line range it came from, and date problems are reported as issues instead of being corrected.
+- **Accounts:** email sign-up with required consents, email verification, sign-in with a 10-minute access token and an `HttpOnly` rotating refresh cookie, refresh-token reuse detection, sign out (this device or everywhere), password reset, throttling.
+- **Resumes:** upload with content-based type checks, optional ClamAV scanning, immutable originals in object storage, background extraction, retries, re-extraction, download, soft and permanent deletion.
+- **Verified profile:** extracted items arrive as unverified facts with their source lines; the user verifies, edits, rejects, or adds facts. Every change to the verified set writes a profile version.
+- **Preferences:** multiple career-search profiles, target and excluded companies, automation permissions (all off; auto-submit cannot be enabled).
+- **Privacy:** consent records, full data export, account deletion, personal audit log.
+- **Operations:** dashboard summary from real data, liveness and readiness checks, OpenAPI docs at `/api/v1/docs/`, JSON logs with request IDs and secret redaction.
 
-PDF text extraction uses `pypdf`, which will be installed with the Phase 1 dependencies. Until then, PDF uploads return the `pdf_backend_unavailable` error code.
+Guides: [local development](docs/local-development.md), [API reference](docs/api-reference.md), [database design](docs/database-design.md).
 
 ## Running the checks
 
-Requires Python 3.11 or newer.
-
 ```bash
 cd backend
-pip install pytest ruff mypy
+pip install -r requirements/dev.txt
+ruff check . && ruff format --check . && mypy
+DJANGO_SETTINGS_MODULE=config.settings.test python manage.py makemigrations --check --dry-run
 pytest
-ruff check . && ruff format --check .
-mypy
 ```
 
 ## Repository layout
 
 ```
-backend/     Django API, agent framework, connectors (Phase 0 core only so far)
-docs/        Design documents
+backend/          Django project (config/), domain apps (apps/), shared helpers (common/), tests
+docs/             Design documents and guides
+infrastructure/   Dockerfile, smoke-test script, proposed CI workflow (ci/)
+docker-compose.yml, .env.example
 ```
 
-`frontend/`, `browser-extension/`, `infrastructure/`, `docker-compose.yml`, and `.env.example` arrive with Phase 1 and later phases.
+`frontend/` and `browser-extension/` arrive in later work.

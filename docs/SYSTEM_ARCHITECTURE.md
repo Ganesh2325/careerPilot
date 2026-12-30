@@ -66,7 +66,7 @@ flowchart LR
 | Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, Zustand (UI state only), Framer Motion (sparingly) | Requested stack. Server components for static pages, client components for the workspace. | Exact versions are pinned when the project is scaffolded. |
 | Testing | pytest + pytest-django, factory_boy; Vitest + Testing Library; Playwright for end-to-end | Fast unit tests for pure modules, database tests for isolation and state machine, browser tests for flows. | None. |
 | Lint and format | Ruff (lint and format), mypy for typed packages; ESLint and Prettier | Ruff replaces flake8, isort, and black in one tool. | None. |
-| Observability | structlog JSON logs, OpenTelemetry traces (Django, Celery, HTTP clients), Sentry when DSN is set | Correlation IDs flow from request to every task. | OTel collector is optional locally. |
+| Observability | Standard-library logging with a JSON formatter and redaction filter (`apps/core/logging.py`), OpenTelemetry traces (Phase 3), Sentry when DSN is set | No extra dependency; request IDs on every line. Correlation IDs will flow into tasks with the workflow engine. | OTel collector is optional locally. |
 | Malware scanning | ClamAV (clamd) container, optional | Scans uploads before parsing when enabled. | When disabled, uploads are marked `scan_skipped` and still go through type and size checks. |
 | Local environment | Docker Compose: postgres, redis, minio, backend, worker, beat, frontend, optional clamav | One command brings up the stack. | Requires Docker. |
 

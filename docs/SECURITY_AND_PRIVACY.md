@@ -38,7 +38,7 @@ flowchart LR
 | SQL injection | ORM only; raw SQL forbidden unless parameterized and reviewed |
 | SSRF | All outbound fetches of user-supplied or external URLs go through `common/security/url_safety.py`: http/https only, no embedded credentials, ports 80 and 443 only, DNS resolved and every address checked against private, loopback, link-local, multicast, reserved, and cloud metadata ranges; redirects re-validated per hop; response size and time limits |
 | Prompt injection | See [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md#8-prompt-injection-defense). Agents that read external content hold no side-effect tools; approvals and submissions require an authenticated user request |
-| Secrets leakage | Secrets only in environment or secret manager; structlog processor redacts known keys (`password`, `token`, `authorization`, `secret`, `api_key`, `cookie`) and never logs request bodies for upload, auth, or profile endpoints |
+| Secrets leakage | Secrets only in environment or secret manager; the logging redaction filter masks known keys and bearer or JWT strings (`password`, `token`, `authorization`, `secret`, `api_key`, `cookie`) and never logs request bodies for upload, auth, or profile endpoints |
 | Abuse of automation | Auto-submit and outreach sending are off by default; per-user daily limits; per-source rate limits |
 | Dependency vulnerabilities | Pinned dependencies, Dependabot, `pip-audit` and `npm audit` in CI |
 

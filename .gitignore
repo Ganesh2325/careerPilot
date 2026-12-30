@@ -25,3 +25,6 @@ coverage/
 media/
 *.sqlite3
 .DS_Store
+
+# Local runtime data (uploads, test media, sqlite)
+backend/var/

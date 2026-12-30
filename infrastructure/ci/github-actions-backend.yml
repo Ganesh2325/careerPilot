@@ -1,11 +1,13 @@
+# Proposed CI workflow. Not active: GitHub only runs files under .github/workflows/.
+# To enable, copy this file to .github/workflows/backend.yml through a reviewed change.
 name: backend
 
 on:
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**"]
   push:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**"]
 
 permissions:
   contents: read
@@ -24,11 +26,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install tools
-        run: python -m pip install "pytest==9.2.0" "ruff==0.17.6" "mypy==2.4.1" "pypdf>=5"
+      - name: Install dependencies
+        run: python -m pip install -r requirements/dev.txt
       - name: Lint
         run: ruff check . && ruff format --check .
       - name: Type check
         run: mypy
+      - name: Migrations are up to date
+        run: python manage.py makemigrations --check --dry-run
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
       - name: Test
         run: pytest
