@@ -240,7 +240,7 @@ def test_pdf_escapes_parentheses_and_backslashes() -> None:
 # DOCX -------------------------------------------------------------------------------------------
 
 
-def test_docx_round_trips_through_the_phase0_extractor() -> None:
+def test_docx_round_trips_through_the_extractor() -> None:
     doc = sample()
     layout = fit(doc, 1)
     data = render_docx(doc, font_size_pt=layout.font_size_pt, margin_in=layout.margin_in, title="Resume")

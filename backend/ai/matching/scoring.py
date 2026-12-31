@@ -376,10 +376,40 @@ def _norm_place(text: str) -> str:
 _REMOTE_WORDS = re.compile(r"\bremote\b", re.IGNORECASE)
 
 
+_INDIAN_PLACES = (
+    "india",
+    "bengaluru",
+    "hyderabad",
+    "pune",
+    "chennai",
+    "mumbai",
+    "delhi",
+    "gurugram",
+    "noida",
+    "kolkata",
+    "ahmedabad",
+    "kochi",
+    "jaipur",
+    "indore",
+    "coimbatore",
+    "chandigarh",
+)
+_OPEN_REGIONS = re.compile(r"\b(worldwide|anywhere|global)\b")
+
+
 def location_matches(job_location: str, job_work_mode: str, wanted: str) -> bool:
     """One preferred location against a job. "Remote" / "Remote (India)" also match remote jobs."""
     place = _norm_place(job_location)
     want = _norm_place(wanted)
+    wants_india = any(city in want for city in _INDIAN_PLACES)
+    # A remote job open to any country, or to Asia, can be done from the wanted place.
+    open_to_wanted = bool(_OPEN_REGIONS.search(place)) or (
+        wants_india and bool(re.search(r"\b(asia|apac|india)\b", place))
+    )
+    if job_work_mode == "remote" and open_to_wanted:
+        return True
+    if "india" in want.split() and any(city in place for city in _INDIAN_PLACES):
+        return True
     if _REMOTE_WORDS.search(wanted):
         region = _norm_place(_REMOTE_WORDS.sub("", wanted))
         if job_work_mode == "remote" or "remote" in place:

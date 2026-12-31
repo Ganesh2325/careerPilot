@@ -258,8 +258,8 @@ def test_plan_shape_and_dependencies() -> None:
     assert by_key["qa_review"].run_on_partial is True
     assert by_key["compile_report"].depends_on == ("qa_review",)
     later = by_key["outcome:prepare_applications"]
-    assert (later.status, later.summary, later.stage) == ("skipped", "Available in Phase 5", "later_phases")
-    assert by_key["outcome:draft_outreach"].summary == "Available in Phase 7"
+    assert (later.status, later.summary, later.stage) == ("skipped", "Coming soon", "later_steps")
+    assert by_key["outcome:draft_outreach"].summary == "Coming soon"
     assert build_plan(intent, PlanSettings(sources=(SourceSpec("mock", "Demo"),))) == build_plan(
         intent, PlanSettings(sources=(SourceSpec("mock", "Demo"),))
     )
@@ -296,7 +296,7 @@ def test_plan_with_tailoring_adds_resume_selection_before_qa() -> None:
     assert selection.depends_on == ("prefilter",)
     assert by_key["qa_review"].depends_on == ("prefilter", "resume_selection")
     assert [p.key for p in plan].index("resume_selection") < [p.key for p in plan].index("qa_review")
-    assert by_key["outcome:prepare_applications"].status == "skipped"  # applications remain Phase 5
+    assert by_key["outcome:prepare_applications"].status == "skipped"  # applications are not built yet
     assert "outcome:tailor_resumes" not in by_key
     plain = build_plan(SearchIntent(roles=["x"]).normalized(), PlanSettings(sources=()))
     assert "resume_selection" not in {p.key for p in plain}

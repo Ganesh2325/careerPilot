@@ -20,7 +20,6 @@ export function Field({
   hint,
   error,
   required,
-  optionalLabel = false,
   className,
   id: idProp,
   children,
@@ -29,7 +28,6 @@ export function Field({
   hint?: ReactNode;
   error?: string | string[] | null;
   required?: boolean;
-  optionalLabel?: boolean;
   className?: string;
   id?: string;
   children: (props: FieldControlProps) => ReactNode;
@@ -50,7 +48,6 @@ export function Field({
             *
           </span>
         ) : null}
-        {optionalLabel ? <span className="font-normal text-muted-foreground"> (optional)</span> : null}
       </Label>
       {children({
         id,
@@ -79,9 +76,11 @@ export function Fieldset({
   legend,
   hint,
   error,
+  required,
   children,
   className,
 }: {
+  required?: boolean;
   legend: ReactNode;
   hint?: ReactNode;
   error?: string;
@@ -97,7 +96,16 @@ export function Fieldset({
       }
       aria-invalid={error ? true : undefined}
     >
-      <legend className="mb-1 text-sm font-medium text-foreground">{legend}</legend>
+      <legend className="mb-1 text-sm font-medium text-foreground">
+        {legend}
+        {required ? (
+          <span className="text-danger" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        ) : null}
+        {required ? <span className="sr-only"> (required)</span> : null}
+      </legend>
       {hint ? (
         <p id={`${id}-hint`} className="-mt-1 text-xs text-muted-foreground">
           {hint}

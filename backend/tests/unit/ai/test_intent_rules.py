@@ -30,7 +30,7 @@ def test_product_spec_example_1() -> None:
     assert intent.freshness_days is None
     assert intent.preferred_skills == ["Java", "Spring Boot", "Python", "Django", "React", "Next.js", "PostgreSQL"]
     assert intent.required_skills == []
-    # "prepare the most suitable resume" asks for tailoring (Phase 4); applications stay Phase 5.
+    # "prepare the most suitable resume" asks for tailoring; applications are not built yet.
     assert intent.outcomes == ["discover", "match", "tailor_resumes", "prepare_applications"]
     assert intent.skip_applied is False
     assert "Prioritize product-based companies" in intent.notes

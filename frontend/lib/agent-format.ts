@@ -10,9 +10,6 @@ import type {
   WorkflowSummary,
 } from "./types.ts";
 
-/** The phase this frontend implements. Agents with a later phase are shown but not usable. */
-export const CURRENT_PHASE = 4;
-
 export const WORKFLOW_STATUS_LABELS: Record<WorkflowStatus, string> = {
   planning: "Planning",
   running: "Running",
@@ -97,16 +94,8 @@ export function agentStatusTone(status: AgentRuntimeStatus): Tone {
   return "neutral";
 }
 
-/** The stage that stands for work of later phases; always skipped. */
-export const LATER_PHASES_STAGE = "later_phases";
-
-/** Earliest phase among the skipped outcomes, else the next phase. Used for "Phase N" badges. */
-export function laterPhase(
-  skipped: ReadonlyArray<{ available_in_phase: number }> | null | undefined,
-): number {
-  const phases = (skipped ?? []).map((s) => s.available_in_phase).filter((n) => Number.isFinite(n));
-  return phases.length ? Math.min(...phases) : CURRENT_PHASE + 1;
-}
+/** The stage that stands for steps that are not built yet; always skipped. */
+export const LATER_STEPS_STAGE = "later_steps";
 
 /** "850 ms", "4.2 s", "3 min 05 s", "1 h 02 min"; "—" when unknown. */
 export function formatDuration(ms: number | null | undefined): string {

@@ -48,6 +48,7 @@ class SourceMetadata:
     requires_board_token: bool = False
     is_mock: bool = False
     supports_search: bool = True
+    setup_hint: str | None = None  # shown when the source needs something from the person running the app
 
     @property
     def enableable(self) -> bool:

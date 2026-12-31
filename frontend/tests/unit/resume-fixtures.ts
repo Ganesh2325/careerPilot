@@ -1,4 +1,4 @@
-// Contract-shaped Phase 4 fixtures (resume documents, changes, generations).
+// Contract-shaped tailoring fixtures (resume documents, changes, generations).
 import type {
   KeywordCoverage,
   QualityReport,

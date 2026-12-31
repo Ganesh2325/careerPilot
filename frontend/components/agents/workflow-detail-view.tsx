@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { useCancelWorkflow, useWorkflowLive } from "@/hooks/agent";
-import { costSummary, elapsedMs, formatDuration, laterPhase } from "@/lib/agent-format";
+import { costSummary, elapsedMs, formatDuration } from "@/lib/agent-format";
 import { isApiError } from "@/lib/api/errors";
 import { formatDateTime } from "@/lib/format";
 import type { WorkflowDetail } from "@/lib/types";
@@ -167,7 +167,7 @@ export function WorkflowDetailView({ id }: { id: string }) {
                 </div>
                 <Progress value={terminal ? 100 : progressPercent(data.progress)} label="Workflow progress" />
               </div>
-              <StageStepper stages={data.stages} laterPhase={laterPhase(data.report?.skipped_outcomes)} />
+              <StageStepper stages={data.stages} />
             </CardContent>
           </Card>
           <Card>

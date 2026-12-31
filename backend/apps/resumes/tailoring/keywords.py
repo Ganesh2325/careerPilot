@@ -1,7 +1,7 @@
 """Job keywords and their coverage by the candidate's profile, the master document, and the tailored one.
 
 Keywords are canonical skill names from ``common.skills`` found in the job's title, listed skills, and
-description, split into required and preferred with the Phase 3 scorer's rules
+description, split into required and preferred with the match scorer's rules
 (``ai.matching.scoring.split_requirements``). Free text is never used as a keyword, so text in a job
 posting cannot reach the rephrasing prompt through this list.
 """

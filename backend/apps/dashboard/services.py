@@ -18,17 +18,17 @@ from apps.profiles.models import FactStatus, VerifiedProfessionalFact
 from apps.profiles.services import get_profile
 from apps.resumes.models import ExtractionStatus, Resume, ResumeKind, ResumeVersion, VersionKind
 
-# Pipeline metrics and the phase that starts recording them.
-PIPELINE_METRICS = {
-    "jobs_discovered": 2,
-    "relevant_opportunities": 3,
-    "shortlisted": 3,
-    "applications_prepared": 5,
-    "awaiting_approval": 5,
-    "submitted": 5,
-    "interviews": 5,
-    "upcoming_follow_ups": 7,
-}
+# Pipeline metrics shown on the dashboard. Ones without recorded data are reported as not tracked.
+PIPELINE_METRICS = (
+    "jobs_discovered",
+    "relevant_opportunities",
+    "shortlisted",
+    "applications_prepared",
+    "awaiting_approval",
+    "submitted",
+    "interviews",
+    "upcoming_follow_ups",
+)
 
 ACTIVITY_LABELS = {
     "auth.registered": "Account created",
@@ -61,7 +61,7 @@ ACTIVITY_LABELS = {
     "resume.tailored_accepted": "Tailored resume saved",
 }
 WORKFLOW_EVENT_LABELS = {"workflow.report": "Search report ready"}
-TRACKED_IN_PHASE_3 = ("relevant_opportunities", "shortlisted")
+WORKFLOW_METRICS = ("relevant_opportunities", "shortlisted")
 
 
 def _shortlisted(user: Any) -> int:
@@ -151,18 +151,11 @@ def build_summary(user: Any) -> dict[str, Any]:
         "resumes": {
             "count": resumes.count(),
             "latest_extraction_status": latest.extraction_status if latest else None,
-            "tailored": tailored,  # accepted tailored versions (Phase 4)
+            "tailored": tailored,  # accepted tailored versions
         },
         "facts": {status: fact_counts.get(status, 0) for status in FactStatus.values},
         "search_profiles": search_profiles,
-        "pipeline": {
-            name: (
-                {"value": tracked[name], "tracked": True, "available_in_phase": phase}
-                if name in tracked
-                else {"value": None, "tracked": False, "available_in_phase": phase}
-            )
-            for name, phase in PIPELINE_METRICS.items()
-        },
+        "pipeline": {name: {"value": tracked.get(name), "tracked": name in tracked} for name in PIPELINE_METRICS},
         "next_actions": actions,
         "recent_activity": items[:10],
     }

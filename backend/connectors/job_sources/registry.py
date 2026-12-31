@@ -11,18 +11,21 @@ from dataclasses import dataclass
 
 from connectors.http import SafeHttpClient
 
-from . import ashby, greenhouse, lever, manual, mock, user_url
+from . import adzuna, ashby, greenhouse, jobicy, lever, manual, mock, remotive, user_url
+from .adzuna import AdzunaAdapter
 from .ashby import AshbyAdapter
 from .base import JobSourceAdapter, SourceError, SourceMetadata
 from .greenhouse import GreenhouseAdapter
+from .jobicy import JobicyAdapter
 from .lever import LeverAdapter
 from .manual import ManualAdapter
 from .mock import MockAdapter
+from .remotive import RemotiveAdapter
 from .user_url import UserUrlAdapter
 
 # Every source CareerPilot knows about, enabled or not, so stored listings can always be labeled.
 ALL_METADATA: dict[str, SourceMetadata] = {
-    m.METADATA.key: m.METADATA for m in (greenhouse, lever, ashby, user_url, manual, mock)
+    m.METADATA.key: m.METADATA for m in (remotive, jobicy, adzuna, greenhouse, lever, ashby, user_url, manual, mock)
 }
 
 
@@ -61,6 +64,10 @@ class SourceRegistry:
             return False
         return True
 
+    def unconfigured(self, meta: SourceMetadata) -> None:
+        """List a source that needs setup, without enabling it."""
+        self._known[meta.key] = meta
+
     def get(self, key: str) -> JobSourceAdapter:
         adapter = self._enabled.get(key)
         if adapter is None:
@@ -86,9 +93,23 @@ class SourceRegistry:
 
 
 def build_registry(
-    client: SafeHttpClient, *, enable_mock: bool, extra: Iterable[JobSourceAdapter] = ()
+    client: SafeHttpClient,
+    *,
+    enable_mock: bool,
+    adzuna_app_id: str = "",
+    adzuna_app_key: str = "",
+    adzuna_country: str = "in",
+    enable_feeds: bool = True,
+    extra: Iterable[JobSourceAdapter] = (),
 ) -> SourceRegistry:
     registry = SourceRegistry()
+    if enable_feeds:
+        registry.offer(RemotiveAdapter(client))
+        registry.offer(JobicyAdapter(client))
+        if adzuna_app_id and adzuna_app_key:
+            registry.offer(AdzunaAdapter(client, app_id=adzuna_app_id, app_key=adzuna_app_key, country=adzuna_country))
+        else:
+            registry.unconfigured(adzuna.METADATA)
     ats: list[JobSourceAdapter] = [GreenhouseAdapter(client), LeverAdapter(client), AshbyAdapter(client)]
     for adapter in ats:
         registry.offer(adapter)

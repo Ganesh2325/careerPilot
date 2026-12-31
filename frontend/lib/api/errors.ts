@@ -40,6 +40,8 @@ const STATUS_FALLBACK: Record<number, string> = {
   413: "The file is larger than the upload limit.",
   422: "The request could not be processed.",
   429: "Too many requests. Wait a moment and try again.",
+  500: "The server hit an error. Check backend/var/server.log for details.",
+  504: "The server took too long to answer. Try again.",
   502: "An upstream service is unavailable. Try again later.",
   503: "The service is temporarily unavailable. Try again.",
 };

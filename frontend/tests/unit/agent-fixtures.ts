@@ -1,4 +1,4 @@
-// Contract-shaped Phase 3 fixtures.
+// Contract-shaped agent fixtures.
 import type {
   AgentTask,
   WorkflowDetail,
@@ -12,7 +12,7 @@ export function stages(overrides: Partial<Record<string, WorkflowStage["status"]
   return WORKFLOW_STAGE_KEYS.map((key) => ({
     key,
     label: key.replace(/_/g, " "),
-    status: overrides[key] ?? (key === "later_phases" ? "skipped" : "pending"),
+    status: overrides[key] ?? (key === "later_steps" ? "skipped" : "pending"),
   }));
 }
 
@@ -166,7 +166,7 @@ export function report(overrides: Partial<WorkflowReport> = {}): WorkflowReport 
     qa: { passed: true, checks: [{ name: "No invented skills", passed: true, detail: "All skills cited" }] },
     recommendations: ["Add Kafka to a project if you have used it."],
     limitations: ["Salary data was missing for most jobs."],
-    skipped_outcomes: [{ outcome: "Tailored resumes", available_in_phase: 4 }],
+    skipped_outcomes: [{ outcome: "Tailored resumes" }],
     next_steps: [{ title: "Review shortlisted jobs", href: "/jobs?ordering=-match_score" }],
     cost: { input_tokens: 1200, output_tokens: 300, estimated_cost_usd: "0.0012" },
     generated_at: "2026-03-10T12:05:00Z",

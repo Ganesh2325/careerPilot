@@ -59,5 +59,6 @@ def test_default_registry() -> None:
     client = SafeHttpClient(transport=FakeTransport(), resolver=fake_resolver())
     registry = build_registry(client, enable_mock=False)
     available = {e.metadata.key: e.available for e in registry.catalog()}
-    assert available == {"greenhouse": True, "lever": True, "ashby": False, "manual": True, "user_url": True}
+    feeds = {"remotive": True, "jobicy": True, "adzuna": False}
+    assert available == {**feeds, "greenhouse": True, "lever": True, "ashby": False, "manual": True, "user_url": True}
     assert "mock" in {e.metadata.key for e in build_registry(client, enable_mock=True).catalog()}

@@ -32,6 +32,7 @@ from ai.prompts import load_prompt, structured_block, system_instruction
 from ai.schemas.contracts import RESUME_REWRITES_SCHEMA
 from ai.schemas.validate import validate as validate_schema
 from apps.audit.services import record
+from apps.core.background import run_in_background
 from apps.core.exceptions import DomainError
 from apps.profiles.models import CandidateProfile, ExperienceLevel, FactStatus, VerifiedProfessionalFact
 from apps.profiles.services import get_profile
@@ -286,7 +287,7 @@ def request_tailoring(
 def _enqueue(generation_id: str) -> None:
     from .tasks import run_resume_generation
 
-    run_resume_generation.delay(generation_id)
+    run_in_background(run_resume_generation.delay, generation_id)
 
 
 @dataclass

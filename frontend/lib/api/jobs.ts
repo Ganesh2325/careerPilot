@@ -1,4 +1,4 @@
-// /api/v1/jobs/* (Phase 2 contract; Phase 3 adds the match field and the match report).
+// /api/v1/jobs/* (with the match field and the match report).
 import type {
   BoardSubscription,
   BoardSubscriptionInput,
@@ -17,7 +17,7 @@ import { api } from "./instance.ts";
 
 const job = (id: string, action = "") => `/jobs/${encodeURIComponent(id)}/${action}`;
 
-/** Supports `ordering=-match_score` and `min_score` (0-100) since Phase 3; see lib/job-filters.ts. */
+/** Supports `ordering=-match_score` and `min_score` (0-100); see lib/job-filters.ts. */
 export function listJobs(query: QueryParams): Promise<Paginated<Job>> {
   return api().request<Paginated<Job>>("/jobs/", { query });
 }

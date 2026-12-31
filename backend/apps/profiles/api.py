@@ -18,6 +18,7 @@ from .models import (
     ProfileVersion,
     VerifiedProfessionalFact,
 )
+from .onboarding import missing_by_step
 
 
 class CandidateProfileSerializer(serializers.ModelSerializer):
@@ -110,10 +111,23 @@ class ProfileView(APIView):
 
 
 class OnboardingView(APIView):
+    @extend_schema(responses={200: dict})
+    def get(self, request: Request) -> Response:
+        return Response({"missing": missing_by_step(request.user)})
+
     @extend_schema(request=OnboardingSerializer, responses={200: CandidateProfileSerializer})
     def patch(self, request: Request) -> Response:
         data = OnboardingSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+        if data.validated_data.get("completed"):
+            missing = {step: items for step, items in missing_by_step(request.user).items() if items}
+            if missing:
+                raise DomainError(
+                    "onboarding_incomplete",
+                    "Fill in the required details before finishing.",
+                    status_code=422,
+                    details=missing,
+                )
         profile = services.update_onboarding(
             request.user, step=data.validated_data.get("step"), completed=data.validated_data.get("completed")
         )

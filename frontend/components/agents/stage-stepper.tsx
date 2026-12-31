@@ -1,4 +1,4 @@
-import { LATER_PHASES_STAGE, STAGE_STATUS_LABELS } from "@/lib/agent-format";
+import { LATER_STEPS_STAGE, STAGE_STATUS_LABELS } from "@/lib/agent-format";
 import { cn } from "@/lib/cn";
 import type { StageStatus, WorkflowStage } from "@/lib/types";
 
@@ -40,19 +40,16 @@ function Marker({ status }: { status: StageStatus }) {
 /** The workflow stages as a vertical stepper with live status. */
 export function StageStepper({
   stages,
-  laterPhase,
   className,
 }: {
   stages: readonly WorkflowStage[];
-  /** Phase shown on skipped later-phase stages. */
-  laterPhase: number;
   className?: string;
 }) {
   return (
     <ol aria-label="Workflow stages" className={cn("grid", className)}>
       {stages.map((stage, index) => {
         const last = index === stages.length - 1;
-        const isLater = stage.key === LATER_PHASES_STAGE;
+        const isLater = stage.key === LATER_STEPS_STAGE;
         return (
           <li
             key={stage.key}
@@ -80,9 +77,7 @@ export function StageStepper({
                 {stage.label}
               </span>
               <span className="sr-only">: {STAGE_STATUS_LABELS[stage.status]}</span>
-              {stage.status === "skipped" ? (
-                <Badge>{isLater ? `Phase ${laterPhase}+` : "Skipped"}</Badge>
-              ) : null}
+              {stage.status === "skipped" ? <Badge>{isLater ? "Coming soon" : "Skipped"}</Badge> : null}
               {stage.status === "failed" ? <Badge tone="danger">Failed</Badge> : null}
             </div>
           </li>

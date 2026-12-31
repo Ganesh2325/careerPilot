@@ -4,7 +4,7 @@ Blocks server-side request forgery: only http/https on standard ports, no embedd
 credentials, and every resolved address must be publicly routable.
 
 Validation alone does not stop DNS rebinding. The HTTP client that performs the fetch
-(Phase 2) must connect to one of the addresses returned here and re-validate every
+must connect to one of the addresses returned here and re-validate every
 redirect target with this function.
 """
 

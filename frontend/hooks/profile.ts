@@ -47,6 +47,16 @@ export function useSaveOnboarding() {
   });
 }
 
+/** Re-checked every 2 s while the wizard is open, so Continue unlocks as soon as a step is filled in. */
+export function useOnboardingStatus() {
+  return useQuery({
+    queryKey: queryKeys.onboardingStatus,
+    queryFn: profile.getOnboardingStatus,
+    refetchInterval: 2000,
+    staleTime: 0,
+  });
+}
+
 export function useFacts() {
   return useQuery({ queryKey: queryKeys.facts, queryFn: () => profile.listAllFacts() });
 }

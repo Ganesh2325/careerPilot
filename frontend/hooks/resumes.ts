@@ -97,7 +97,7 @@ export function useReextract() {
   });
 }
 
-// ----------------------------------------------------------------------------- Phase 4: tailoring
+// ----------------------------------------------------------------------------- tailoring: tailoring
 
 /** The master resume built from verified facts; 422 `no_verified_facts` is an empty state. */
 export function useMasterDocument() {

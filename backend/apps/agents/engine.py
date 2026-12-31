@@ -38,6 +38,7 @@ from ai.providers.base import LLMError
 from ai.schemas.contracts import SearchIntent
 from ai.schemas.validate import validate
 from apps.audit.services import record
+from apps.core.background import run_in_background
 from apps.core.exceptions import DomainError
 from apps.core.logging import request_id_var
 
@@ -64,7 +65,7 @@ from .models import (
     TaskStatus,
     WorkflowStatus,
 )
-from .tools import PHASE3_SCOPE, ToolBox
+from .tools import WORKFLOW_SCOPE, ToolBox
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +183,7 @@ def workflow_settings(user: Any) -> dict[str, Any]:
         "max_tailored_resumes": row.max_tailored_resumes,
         "enabled_agents": list(row.enabled_agents),
         "provider": {"name": info.name, "model": info.model_fast, "is_mock": info.is_mock},
-        "scope": sorted(PHASE3_SCOPE),
+        "scope": sorted(WORKFLOW_SCOPE),
         "sources": [{"key": k, "name": source_label(k)[0]} for k in runnable],
         "skipped_sources": [{**s, "name": source_label(s["key"])[0], "fetched": 0, "new": 0} for s in skipped],
     }
@@ -318,6 +319,20 @@ def advance(workflow_id: Any) -> list[str]:
     return to_dispatch
 
 
+def _drain(task_ids: list[str]) -> None:
+    """Eager mode: run tasks, and the tasks they unlock, one after another in this thread."""
+    queue: deque[str] | None = getattr(_local, "queue", None)
+    if queue is not None:  # already draining on this thread
+        queue.extend(task_ids)
+        return
+    _local.queue = deque(task_ids)
+    try:
+        while _local.queue:
+            execute_task(_local.queue.popleft())
+    finally:
+        _local.queue = None
+
+
 def dispatch(task_ids: list[str], countdown: float | None = None) -> None:
     if not task_ids:
         return
@@ -326,12 +341,7 @@ def dispatch(task_ids: list[str], countdown: float | None = None) -> None:
         if queue is not None:  # already inside the drain loop below
             queue.extend(task_ids)
             return
-        _local.queue = deque(task_ids)
-        try:
-            while _local.queue:
-                execute_task(_local.queue.popleft())
-        finally:
-            _local.queue = None
+        run_in_background(_drain, list(task_ids))
         return
     from .tasks import run_agent_task
 
@@ -379,6 +389,15 @@ def _finalize(wf: AgentWorkflow, tasks: list[AgentTask], status: str | None) -> 
                 if first
                 else "The workflow could not produce a report.",
             }
+            searches = [t for t in tasks if t.key.startswith("discover:")]
+            if searches and all(t.status == TaskStatus.FAILED for t in searches):
+                wf.error = {
+                    "code": "no_source_reachable",
+                    "message": (
+                        "No job source could be reached. Check your internet connection and try again in a minute. "
+                        "To test the sources, run: python manage.py check_sources"
+                    ),
+                }
     wf.status, wf.completed_at = status, now
     wf.save(update_fields=["status", "completed_at", "error", "updated_at"])
     emit(wf.pk, "workflow.status", {"status": status, "completed_at": _iso(now)})
@@ -568,7 +587,7 @@ def execute_task(task_id: Any) -> None:
     if agent is None:
         error = PermanentError("No agent implements this step.", code="unknown_agent")
     else:
-        scope = set((wf.settings_snapshot or {}).get("scope") or PHASE3_SCOPE)
+        scope = set((wf.settings_snapshot or {}).get("scope") or WORKFLOW_SCOPE)
         tools = ToolBox(user=wf.owner, workflow=wf, granted=agent.permissions & scope)
 
         def load_outputs() -> dict[str, dict[str, Any]]:

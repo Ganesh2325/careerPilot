@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-PHASE3_AGENTS: tuple[str, ...] = (
+SEARCH_AGENTS: tuple[str, ...] = (
     "intent_parser",
     "profile_loader",
     "preference_loader",
@@ -13,11 +13,11 @@ PHASE3_AGENTS: tuple[str, ...] = (
     "qa_review",
     "report_compiler",
 )
-PHASE4_AGENTS: tuple[str, ...] = ("resume_tailoring",)
+DOCUMENT_AGENTS: tuple[str, ...] = ("resume_tailoring",)
 # Every agent that can run, in display order. ``enabled_agents`` must be a subset of this.
-AVAILABLE_AGENTS: tuple[str, ...] = PHASE3_AGENTS + PHASE4_AGENTS
+AVAILABLE_AGENTS: tuple[str, ...] = SEARCH_AGENTS + DOCUMENT_AGENTS
 # Turning these off would remove a safety or bookkeeping step, so they always run.
-MANDATORY_AGENTS = frozenset(PHASE3_AGENTS) - {"job_matching"}
+MANDATORY_AGENTS = frozenset(SEARCH_AGENTS) - {"job_matching"}
 
 
 def default_enabled_agents() -> list[str]:

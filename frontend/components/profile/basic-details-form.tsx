@@ -12,7 +12,13 @@ import {
   type ExperienceLevel,
   type User,
 } from "@/lib/types";
-import { hasErrors, maxLengthError, parseOptionalInt, type FieldErrors } from "@/lib/validation";
+import {
+  hasErrors,
+  maxLengthError,
+  parseOptionalInt,
+  requiredError,
+  type FieldErrors,
+} from "@/lib/validation";
 
 import { ErrorState, MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
@@ -63,10 +69,11 @@ function Form({
     setSaved(false);
     const pages = parseOptionalInt(pageLimit, { min: 1, max: 4, label: "Page limit" });
     const found: FieldErrors = {
-      full_name: maxLengthError(fullName, 150, "Full name"),
-      headline: maxLengthError(headline, 200, "Headline"),
-      location: maxLengthError(location, 120, "Location"),
-      phone: maxLengthError(phone, 32, "Phone"),
+      full_name: requiredError(fullName, "Full name") ?? maxLengthError(fullName, 150, "Full name"),
+      headline: requiredError(headline, "Headline") ?? maxLengthError(headline, 200, "Headline"),
+      location: requiredError(location, "Location") ?? maxLengthError(location, 120, "Location"),
+      phone: requiredError(phone, "Phone") ?? maxLengthError(phone, 32, "Phone"),
+      experience_level: requiredError(level, "Experience level"),
       resume_page_limit: pages.error,
     };
     setErrors(found);
@@ -95,7 +102,7 @@ function Form({
     <form noValidate onSubmit={onSubmit} className="grid gap-4">
       <MutationError error={updateMe.error ?? updateProfile.error} title="Could not save your details" />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Full name" error={errors.full_name}>
+        <Field label="Full name" error={errors.full_name} required>
           {(c) => (
             <Input
               {...c}
@@ -110,16 +117,16 @@ function Form({
         </Field>
         <Field
           label="Headline"
+          required
           error={errors.headline}
           hint="For example: Backend engineer focused on payments"
           className="sm:col-span-2"
-          optionalLabel
         >
           {(c) => (
             <Input {...c} value={headline} maxLength={200} onChange={(e) => setHeadline(e.target.value)} />
           )}
         </Field>
-        <Field label="Location" error={errors.location} optionalLabel>
+        <Field label="Location" error={errors.location} required>
           {(c) => (
             <Input
               {...c}
@@ -130,7 +137,7 @@ function Form({
             />
           )}
         </Field>
-        <Field label="Phone" error={errors.phone} optionalLabel>
+        <Field label="Phone" error={errors.phone} required>
           {(c) => (
             <Input
               {...c}
@@ -144,6 +151,7 @@ function Form({
         </Field>
         <Field
           label="Experience level"
+          required
           error={errors.experience_level}
           hint={
             profile.experience_level_source === "derived" && profile.experience_level_reason
@@ -162,7 +170,7 @@ function Form({
                 setLevel(isExperienceLevel(value) ? value : "");
               }}
             >
-              <option value="">Not set</option>
+              <option value="">Select your level</option>
               {EXPERIENCE_LEVELS.map((l) => (
                 <option key={l} value={l}>
                   {EXPERIENCE_LEVEL_LABELS[l]}
@@ -175,7 +183,6 @@ function Form({
           label="Resume page limit"
           error={errors.resume_page_limit}
           hint="1 to 4 pages, used when tailoring resumes."
-          optionalLabel
         >
           {(c) => (
             <Input

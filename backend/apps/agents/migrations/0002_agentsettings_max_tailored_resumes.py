@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 def enable_resume_tailoring(apps, schema_editor):
-    """Phase 4 adds the resume_tailoring agent; existing settings rows get it enabled like new rows."""
+    """Adds the resume_tailoring agent; existing settings rows get it enabled like new rows."""
     AgentSettings = apps.get_model("agents", "AgentSettings")
     for row in AgentSettings.objects.all():
         agents = list(row.enabled_agents or [])

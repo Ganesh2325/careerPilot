@@ -3,8 +3,7 @@ name = "careerpilot-backend"
 version = "0.1.0"
 description = "CareerPilot backend: Django API, agent framework, and source connectors"
 requires-python = ">=3.11"
-# Runtime dependencies are added with the Django scaffold (Phase 1) once they can be
-# installed and pinned. The Phase 0 core uses the standard library only.
+# Runtime dependencies are pinned in requirements/.
 dependencies = []
 
 [project.optional-dependencies]

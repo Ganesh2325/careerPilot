@@ -194,7 +194,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "I understood your request: Full Stack Developer and Backend Developer roles"
     )
     assert "I will search 1 source" in body["assistant_message"]["content"]
-    assert "Phase 5" in body["assistant_message"]["content"]
+    assert "Not available yet" in body["assistant_message"]["content"]
     summary = body["workflow"]
     assert summary["intent"]["roles"] == ["Full Stack Developer", "Backend Developer"]
     assert summary["intent_source"] == "rules"  # the mock provider runs the rules; never labeled as a model
@@ -211,7 +211,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "customizing_resumes",
         "quality_checks",
         "compiling_report",
-        "later_phases",
+        "later_steps",
     ]
     assert {s["key"]: s["status"] for s in wf["stages"]} == {
         "understanding_request": "completed",
@@ -222,11 +222,11 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "customizing_resumes": "completed",
         "quality_checks": "completed",
         "compiling_report": "completed",
-        "later_phases": "skipped",
+        "later_steps": "skipped",
     }
     by_key = tasks_by_key(wf)
     assert by_key["outcome:prepare_applications"]["status"] == "skipped"
-    assert by_key["outcome:prepare_applications"]["summary"] == "Available in Phase 5"
+    assert by_key["outcome:prepare_applications"]["summary"] == "Coming soon"
     assert by_key["match:batch-1"]["status"] == "completed"
     assert wf["progress"]["completed"] == wf["progress"]["total"]
 
@@ -236,7 +236,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
     assert report["interpretation"]["roles"] == ["Full Stack Developer", "Backend Developer"]
     assert report["qa"]["passed"] is True, report["qa"]
     assert {c["name"] for c in report["qa"]["checks"]} >= {"verified_facts_only", "intent_locations", "scores_in_range"}
-    assert report["skipped_outcomes"] == [{"outcome": "prepare_applications", "available_in_phase": 5}]
+    assert report["skipped_outcomes"] == [{"outcome": "prepare_applications"}]
     assert report["narrative_source"] == "deterministic"
     assert any("mock provider" in item for item in report["limitations"])
     assert {s["key"]: s["status"] for s in report["sources"]}["greenhouse"] == "skipped"
@@ -286,7 +286,7 @@ def test_failing_source_completes_with_errors_and_is_reported(
     assert wf["status"] == "completed_with_errors"
     failed = tasks_by_key(wf)["discover:flaky"]
     assert failed["status"] == "failed"
-    assert failed["attempt"] == failed["max_attempts"] == 3  # transient: retried, then given up
+    assert failed["attempt"] == failed["max_attempts"] == 2  # transient: retried, then given up
     assert failed["error"] == {
         "code": "source_unavailable",
         "message": "Test source is down (HTTP 503).",
@@ -305,7 +305,7 @@ def test_failing_source_completes_with_errors_and_is_reported(
         for e in AgentWorkflowEvent.objects.filter(workflow_id=wf["id"], type="task.status").order_by("sequence")
         if e.payload["key"] == "discover:flaky"
     ]
-    assert statuses == ["running", "retry_scheduled", "running", "retry_scheduled", "running", "failed"]
+    assert statuses == ["running", "retry_scheduled", "running", "failed"]
 
 
 def test_match_task_retried_without_duplicating_matches(
@@ -726,23 +726,23 @@ def test_agents_catalog(client: APIClient) -> None:
     assert by_name["job_matching"]["enabled"] is True
     assert by_name["job_matching"]["permissions"] == ["jobs.read", "llm.generate", "matches.write"]
     assert by_name["resume_tailoring"]["enabled"] is True
-    assert by_name["resume_tailoring"]["phase"] == 4
+    assert by_name["resume_tailoring"]["available"] is True
     assert by_name["resume_tailoring"]["permissions"] == [
         "documents.write_draft",
         "jobs.read",
         "llm.generate",
         "profile.read_verified",
     ]
-    for later, phase in [
-        ("company_intelligence", 7),
-        ("cover_letter", 5),
-        ("application_preparation", 5),
-        ("recruiter_outreach", 7),
-        ("application_tracking", 5),
-        ("interview_preparation", 7),
+    for later in [
+        "company_intelligence",
+        "cover_letter",
+        "application_preparation",
+        "recruiter_outreach",
+        "application_tracking",
+        "interview_preparation",
     ]:
         assert by_name[later]["enabled"] is False
-        assert by_name[later]["phase"] == phase
+        assert by_name[later]["available"] is False
         assert by_name[later]["permissions"] == []
     assert set(agents[0]) == {
         "name",
@@ -753,7 +753,7 @@ def test_agents_catalog(client: APIClient) -> None:
         "timeout_s",
         "max_attempts",
         "enabled",
-        "phase",
+        "available",
     }
     no_side_effects = {"submit", "send", "approve", "preferences.write"}
     assert not any(set(a["permissions"]) & no_side_effects for a in agents)
@@ -858,7 +858,6 @@ def test_dashboard_tracks_matches_and_workflow_activity(client: APIClient, facts
     assert summary["pipeline"]["shortlisted"] == {
         "value": len(wf["report"]["top_matches"]),
         "tracked": True,
-        "available_in_phase": 3,
     }
     assert summary["pipeline"]["relevant_opportunities"]["tracked"] is True
     assert summary["pipeline"]["relevant_opportunities"]["value"] >= len(wf["report"]["top_matches"])
@@ -989,3 +988,20 @@ def test_task_events_carry_the_full_task(client: APIClient, facts: dict[str, str
         assert task["status"] == event["payload"]["status"]
     keys = {e["payload"]["task"]["key"] for e in task_events}
     assert "match:batch-1" in keys  # tasks added by the matching expansion are announced too
+
+
+def test_all_sources_down_explains_what_to_do(client: APIClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from connectors.job_sources.base import SourceUnavailable
+    from connectors.job_sources.mock import MockAdapter
+
+    def down(self: MockAdapter, query: object, cursor: str | None = None) -> None:
+        raise SourceUnavailable("offline")
+
+    monkeypatch.setattr(MockAdapter, "search_jobs", down)
+    client.put(
+        f"{AGENT}settings/", {**client.get(f"{AGENT}settings/").json(), "enabled_sources": ["mock"]}, format="json"
+    )
+    started = client.post(f"{AGENT}chat/", {"message": "Find Backend Developer jobs in India"}, format="json").json()
+    workflow = client.get(f"{AGENT}workflows/{started['workflow']['id']}/").json()
+    assert workflow["status"] == "failed"
+    assert workflow["error"]["code"] == "no_source_reachable"

@@ -105,7 +105,7 @@ export function BoardSubscriptions() {
               />
             )}
           </Field>
-          <Field label="Company" error={errors.company_name} optionalLabel>
+          <Field label="Company" error={errors.company_name}>
             {(c) => <Input {...c} value={company} onChange={(e) => setCompany(e.target.value)} />}
           </Field>
           <div className="sm:pt-6">

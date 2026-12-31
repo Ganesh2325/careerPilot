@@ -13,7 +13,7 @@ cp .env.example .env    # optional: set GEMINI_API_KEY here to use Gemini instea
 
 Then open http://localhost:3000, sign up, and copy the verification link from `backend/var/server.log`
 (emails are printed there in local mode). Background tasks run in-process, data is stored in SQLite
-under `backend/var/`, and the demo job source is enabled. `run-local.sh backend` starts only the API
+under `backend/var/`. The demo job source is off by default (`JOB_SOURCES_ENABLE_MOCK=true` turns it on). `run-local.sh backend` starts only the API
 (docs at http://127.0.0.1:8000/api/v1/docs/).
 
 
@@ -64,3 +64,14 @@ python manage.py createsuperuser
 ```
 
 The admin is at `DJANGO_ADMIN_URL` (default `admin/`). It does not show resume text or profile facts.
+
+## Troubleshooting
+
+In local mode (`BACKGROUND_THREAD`, on by default when Celery runs in-process) job searches, agent tasks, and resume tailoring run one at a time on a background thread. SQLite uses WAL, waits up to 30 seconds for the write lock, and starts transactions in immediate mode. Unexpected API errors return JSON with an `error.code`.
+
+| Symptom | What to do |
+|---|---|
+| `database_busy` (503) | Another write held the database too long. Retry after a few seconds, and check that only one backend is using the SQLite file. |
+| `server_error` (500) | Search `backend/var/server.log` for the request ID in the message. |
+| A search or workflow stays pending | It may be queued behind another job. Restarting the server drops queued jobs, so start it again. |
+| No jobs from Remotive, Jobicy, or Adzuna | Run `python manage.py check_sources` (see [integrations.md](integrations.md#job-feeds-remotive-jobicy-adzuna)). |

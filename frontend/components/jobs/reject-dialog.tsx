@@ -53,12 +53,7 @@ export function RejectDialog({
     >
       <div className="grid gap-3">
         <MutationError error={error} title="Could not reject the job" />
-        <Field
-          label="Reason"
-          optionalLabel
-          error={tooLong}
-          hint="Helps CareerPilot learn what to skip in later phases."
-        >
+        <Field label="Reason" error={tooLong} hint="Helps CareerPilot learn what to skip.">
           {(c) => <Textarea {...c} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />}
         </Field>
       </div>

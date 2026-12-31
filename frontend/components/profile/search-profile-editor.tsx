@@ -5,7 +5,12 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useSaveSearchProfile } from "@/hooks/preferences";
 import { isApiError } from "@/lib/api/errors";
 import { humanize } from "@/lib/format";
-import { emptySearchProfile, toSearchProfileInput, validateSearchProfile } from "@/lib/search-profile";
+import {
+  emptySearchProfile,
+  toSearchProfileInput,
+  validateSearchProfile,
+  type EditorSections,
+} from "@/lib/search-profile";
 import {
   EMPLOYMENT_TYPES,
   EXPERIENCE_LEVELS,
@@ -42,8 +47,6 @@ const NUMBER_RULES: Record<NumberKey, { min: number; max: number; label: string 
   max_applications_per_run: { min: 1, max: 50, label: "Applications per run" },
   notice_period_days: { min: 0, max: 32_767, label: "Notice period" },
 };
-
-export type EditorSections = "all" | "preferences" | "industries";
 
 function numberText(value: number | null): string {
   return value === null ? "" : String(value);
@@ -159,7 +162,7 @@ export function SearchProfileEditor({
     }
     parsed.name = parsed.name.trim();
     parsed.salary_currency = parsed.salary_currency.trim().toUpperCase();
-    const found = { ...validateSearchProfile(parsed), ...numberErrors };
+    const found = { ...validateSearchProfile(parsed, sections), ...numberErrors };
     setErrors(found);
     if (hasErrors(found)) return;
     save.mutate(
@@ -217,11 +220,11 @@ export function SearchProfileEditor({
           <Section title="Roles and places">
             {tags("target_titles", "Target titles", { required: true, wide: true, length: 100 })}
             {tags("alternative_titles", "Alternative titles", { wide: true })}
-            {tags("locations", "Locations")}
+            {tags("locations", "Locations", { required: true })}
             {tags("countries", "Countries", { max: 20, length: 60 })}
           </Section>
           <Section title="Work arrangement">
-            <Fieldset legend="Work modes" error={errors.work_modes}>
+            <Fieldset required legend="Work modes" error={errors.work_modes}>
               {WORK_MODES.map((mode) => (
                 <Checkbox
                   key={mode}
@@ -231,7 +234,7 @@ export function SearchProfileEditor({
                 />
               ))}
             </Fieldset>
-            <Fieldset legend="Employment types" error={errors.employment_types}>
+            <Fieldset required legend="Employment types" error={errors.employment_types}>
               {EMPLOYMENT_TYPES.map((type) => (
                 <Checkbox
                   key={type}
@@ -243,7 +246,12 @@ export function SearchProfileEditor({
                 />
               ))}
             </Fieldset>
-            <Fieldset legend="Experience levels" error={errors.experience_levels} className="sm:col-span-2">
+            <Fieldset
+              required
+              legend="Experience levels"
+              error={errors.experience_levels}
+              className="sm:col-span-2"
+            >
               <div className="grid gap-2 sm:grid-cols-2">
                 {EXPERIENCE_LEVELS.map((level) => (
                   <Checkbox
@@ -259,7 +267,7 @@ export function SearchProfileEditor({
             </Fieldset>
           </Section>
           <Section title="Skills">
-            {tags("required_skills", "Required skills", { max: 50, length: 80 })}
+            {tags("required_skills", "Required skills", { required: true, max: 50, length: 80 })}
             {tags("optional_skills", "Nice-to-have skills", { max: 50, length: 80 })}
             {tags("excluded_technologies", "Technologies to avoid", { max: 50, length: 80, wide: true })}
           </Section>
@@ -333,6 +341,7 @@ export function SearchProfileEditor({
       {showIndustries ? (
         <Section title="Industries and company types">
           {tags("industries", "Industries", {
+            required: true,
             hint: "For example: fintech, healthcare. Press Enter to add.",
           })}
           {tags("company_categories", "Company categories", {

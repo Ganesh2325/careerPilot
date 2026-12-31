@@ -10,7 +10,7 @@ Status: Draft v0.1. This document describes engineering controls. It is not lega
 | Verified professional facts | High | Postgres |
 | Work authorization, sponsorship, salary expectations | High | Postgres, only when the user enters them |
 | Account credentials | Critical | Postgres (Argon2 hashes only) |
-| Third-party OAuth tokens (Phase 6+) | Critical | Postgres, application-layer encrypted |
+| Third-party OAuth tokens (not built yet) | Critical | Postgres, application-layer encrypted |
 | LLM provider keys, signing keys | Critical | Environment / secret manager only |
 | Generated documents, outreach drafts | High | Object storage, Postgres |
 | Audit logs | Medium | Postgres, append-only |
@@ -85,7 +85,7 @@ flowchart LR
 - Only the fields an agent needs are sent. Contact details are replaced with placeholders in prompts where the task does not need them (for example matching).
 - Provider accounts must be configured with no training on submitted data and the shortest available retention. The provider and model for every call are recorded in the `LLMUsage` ledger.
 
-### 8.1 As built in Phase 3
+### 8.1 Orchestrator as built
 
 - **What is sent.** Intent parsing sends the user's chat message and today's date. Match explanations send the job's id, location, work mode, and stated experience range; the job title, company, and description inside an untrusted-content block; the candidate's verified skills, experience entries (title, organization, dates, up to four bullets), projects, and certifications, each tagged with its fact ID; and the code-computed assessment. The report writer sends counts, the interpreted request, skill-gap names, the candidate's verified skill names, and shortlisted titles and companies (untrusted block). Contact details (name, email, phone, links), summaries, unverified or rejected facts, salary expectations, and work-authorization answers are never sent; the profile snapshot that feeds prompts does not contain them.
 - **Only verified facts.** The profile tool reads `status=verified` facts only. The QA filter discards any explanation that cites a fact ID outside that set or claims a skill or years of experience the facts do not support.
@@ -95,7 +95,7 @@ flowchart LR
 - **Mock provider.** Without a key the mock provider is used. It is labeled `mock` in the workflow, usage, health, and report, and outputs produced through it are labeled `rules` or `deterministic`, never `llm`.
 - **Limits.** Per-user daily token budget, per-run job limit, shortlist size, and concurrency (`AgentSettings`); throttle `agent_chat` (60/hour). Spending the budget switches to deterministic output instead of failing.
 
-### 8.2 As built in Phase 4 (resume tailoring)
+### 8.2 Resume tailoring as built
 
 - **What is sent.** Only when a real model is configured and a tailored resume is generated: up to 8 of the candidate's verified bullet texts (each with an opaque bullet id) and the job's keyword names from the skill taxonomy. Contact details, the summary, item headings and dates, and the job description, title, and company are not sent (a bullet can still name something it already says). The mock provider makes no call.
 - **What is stored.** Generated documents, change history, and gate results are owned rows (`resumes_resumegeneration`, `resumes_resumechange`); accepted PDFs are stored under `users/{uid}/resumes/`. Both are in the data export and are deleted with the account. Tailor, accept, revert, restore, and export are audit-logged.
@@ -104,7 +104,7 @@ flowchart LR
 
 ### 9.1 India: DPDP Act 2023 and DPDP Rules 2025
 
-The DPDP Rules were notified on 13 November 2025 with phased commencement. Data Protection Board provisions applied immediately, Consent Manager provisions from 13 November 2026, and the main obligations on Data Fiduciaries (notice, security safeguards, breach notification, retention, children's data, data principal rights) from 13 May 2027 ([PIB release](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&lang=2&reg=3), [timeline summary](https://legismith.com/dpdp-rules-2025-timeline/)). Content was rephrased for compliance with licensing restrictions. Counsel must confirm the dates and obligations in force at launch.
+The DPDP Rules were notified on 13 November 2025 with staged commencement. Data Protection Board provisions applied immediately, Consent Manager provisions from 13 November 2026, and the main obligations on Data Fiduciaries (notice, security safeguards, breach notification, retention, children's data, data principal rights) from 13 May 2027 ([PIB release](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&lang=2&reg=3), [timeline summary](https://legismith.com/dpdp-rules-2025-timeline/)). Content was rephrased for compliance with licensing restrictions. Counsel must confirm the dates and obligations in force at launch.
 
 Engineering requirements derived from this:
 
@@ -144,7 +144,7 @@ Account deletion is a two-step request (confirm by email or re-authentication). 
 - No CAPTCHA solving, no anti-bot evasion, no login automation for third-party sites, no LinkedIn account automation or private profile scraping, no guessed email addresses.
 - Where automation is not permitted, the product offers an assisted workflow: prepared answers, documents, and a direct link for the user to complete the application.
 
-## 11. Browser extension (Phase 6)
+## 11. Browser extension (not built yet)
 
 - Host permissions limited to supported ATS domains; other pages need an explicit user click (`activeTab`).
 - Never reads password or payment fields, never sends browsing history, never clicks final submit controls.

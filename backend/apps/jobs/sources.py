@@ -5,9 +5,13 @@ Tests replace ``get_transport`` / ``get_resolver`` (no network) or ``extra_adapt
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
+from typing import Any
+from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.core.cache import cache
 
 from common.security.url_safety import Resolver, system_resolver
 from connectors.http import SafeHttpClient, Transport
@@ -27,8 +31,25 @@ def extra_adapters() -> Sequence[JobSourceAdapter]:
     return ()
 
 
+# Seconds a response is re-used, per host, to respect each provider's published limits.
+FEED_CACHE_SECONDS = {"remotive.com": 6 * 3600, "jobicy.com": 3600}
+
+
+class CachingHttpClient(SafeHttpClient):
+    def get_json(self, url: str) -> Any:
+        ttl = FEED_CACHE_SECONDS.get(urlsplit(url).hostname or "")
+        if not ttl:
+            return super().get_json(url)
+        key = "jobfeed:" + hashlib.sha256(url.encode()).hexdigest()
+        data = cache.get(key)
+        if data is None:
+            data = super().get_json(url)
+            cache.set(key, data, ttl)
+        return data
+
+
 def http_client() -> SafeHttpClient:
-    return SafeHttpClient(
+    return CachingHttpClient(
         transport=get_transport(),
         resolver=get_resolver(),
         timeout=settings.JOB_SOURCES_HTTP_TIMEOUT,
@@ -37,7 +58,15 @@ def http_client() -> SafeHttpClient:
 
 
 def get_registry() -> SourceRegistry:
-    return build_registry(http_client(), enable_mock=settings.JOB_SOURCES_ENABLE_MOCK, extra=extra_adapters())
+    return build_registry(
+        http_client(),
+        enable_mock=settings.JOB_SOURCES_ENABLE_MOCK,
+        adzuna_app_id=settings.ADZUNA_APP_ID,
+        adzuna_app_key=settings.ADZUNA_APP_KEY,
+        adzuna_country=settings.ADZUNA_COUNTRY,
+        enable_feeds=settings.JOB_SOURCES_ENABLE_FEEDS,
+        extra=extra_adapters(),
+    )
 
 
 def source_label(key: str, registry: SourceRegistry | None = None) -> tuple[str, bool]:

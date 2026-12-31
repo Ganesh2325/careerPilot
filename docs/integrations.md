@@ -1,6 +1,6 @@
 # Integrations: Job Sources
 
-Status: Phase 2. Reviewed 2026-12-30.
+Status: built. ATS sources reviewed 2026-12-30; job feeds 2026-12-31.
 
 Each job source has its own adapter under `backend/connectors/job_sources/`. An adapter can only be enabled when its `permission_status` is `permitted` or `permitted_with_conditions`; the registry (`registry.py`) checks this when the adapter is registered and again on every lookup. The current status of each source is also served at `GET /api/v1/jobs/sources/`.
 
@@ -10,12 +10,15 @@ This page records, per source, how we access it, what the provider's documentati
 
 | Source key | Access method | Permission status | Our rate limit | Enabled |
 |---|---|---|---|---|
+| `remotive` | Public API, no key; remote jobs | `permitted_with_conditions` | 2 requests/min | Yes |
+| `jobicy` | Public API, no key; remote jobs | `permitted_with_conditions` | 10 requests/min | Yes |
+| `adzuna` | Search API with your own free key | `permitted_with_conditions` (terms unverified) | 20 requests/min | Only when the app id and key are set |
 | `greenhouse` | Public Job Board API, GET only | `permitted_with_conditions` | 30 requests/min (all users combined) | Yes |
 | `lever` | Public Postings API, GET only | `permitted_with_conditions` | 30 requests/min | Yes |
 | `ashby` | Public job posting API, GET only | `pending_review` | 30 requests/min (when enabled) | **No** |
 | `user_url` | One fetch of a page the user pasted; schema.org `JobPosting` JSON-LD only | `permitted` | 30 requests/min, plus 60 imports/hour per user | Yes |
 | `manual` | Typed in by the user; nothing fetched | `permitted` | n/a | Yes |
-| `mock` | Built-in **fictional demo data**; nothing fetched | `permitted` | n/a | Only when `JOB_SOURCES_ENABLE_MOCK` is true (default: `DEBUG`; always in tests) |
+| `mock` | Built-in **fictional demo data**; nothing fetched | `permitted` | n/a | Off by default; only when `JOB_SOURCES_ENABLE_MOCK` is true (always in tests) |
 
 ## Shared rules for every fetching adapter
 
@@ -24,9 +27,40 @@ This page records, per source, how we access it, what the provider's documentati
 - **Rate limits:** a token bucket per source in the Django cache (`apps/jobs/rate_limit.py`; Redis in production). The bucket is shared by all users because the limit protects the provider. When the bucket is empty the request is not sent and the source is reported as `rate_limited`.
 - **Failure policy:** errors are classified as `source_unavailable` (network, timeout, HTTP 5xx; retryable), `rate_limited` (HTTP 429 or our own bucket; retryable), `not_found` (HTTP 404/410), or `invalid_response` (unexpected JSON). In a search run each source, and each board within a source, runs in its own `try`/`except`. One failing source does not stop the others: the run ends `completed_with_errors`, and the failure is stored on the run with its code and message (Scenario I). A run where every attempted source failed ends `failed`. Failed sources are not retried automatically inside a run; the user can start a new run.
 - **Verification:** `POST /jobs/{id}/verify/` asks the source again. Open: status `active`, `last_verified_at` updated. Gone (404/410, or JSON-LD `validThrough` in the past): status `closed`. Network failure: status unchanged, `last_accessed_at` and `last_access_error` recorded.
-- **Data kept** (per user, see [database-design.md](database-design.md)): title, company, location, work mode, employment type, experience and salary only when stated, skills found in the text, the description as **plain text** (HTML is converted with the standard-library parser; scripts and styles are dropped; raw HTML is never stored), apply and source URLs, the posting date only when the source states it, and our own discovery, verification, and access times. From the source payload we keep only a SHA-256 hash, used to detect edits. Job descriptions are untrusted text: they are rendered as text and, from Phase 3, passed to models only inside untrusted-content blocks.
+- **Data kept** (per user, see [database-design.md](database-design.md)): title, company, location, work mode, employment type, experience and salary only when stated, skills found in the text, the description as **plain text** (HTML is converted with the standard-library parser; scripts and styles are dropped; raw HTML is never stored), apply and source URLs, the posting date only when the source states it, and our own discovery, verification, and access times. From the source payload we keep only a SHA-256 hash, used to detect edits. Job descriptions are untrusted text: they are rendered as text and, passed to models only inside untrusted-content blocks.
 - **Never:** no login automation, no CAPTCHA solving, no anti-bot evasion, no submission of applications through these APIs, no scraping of HTML pages beyond reading a page's JSON-LD block when the user asks to import that page.
 - **Retention:** [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md) proposes 180 days after last verification. Listings are marked `stale` after 7 days without verification (Celery beat task `mark-stale-job-listings`). The 180-day purge job is not implemented yet.
+
+## Job feeds (`remotive`, `jobicy`, `adzuna`)
+
+These sources need no company board names. `JOB_SOURCES_ENABLE_FEEDS=false` turns off all three.
+
+| Source | Endpoint and behavior | Conditions |
+|---|---|---|
+| Remotive (`remotive.py`) | `GET https://remotive.com/api/remote-jobs?category=software-dev`. Remote jobs; listings are delayed 24 hours. | Link back to the Remotive URL and name Remotive; do not forward jobs to other job sites; at most about 4 fetches a day. |
+| Jobicy (`jobicy.py`) | `GET https://jobicy.com/api/jobs?count=100&industry=engineering`, following `nextCursor`. Remote jobs from the last seven days. | Keep Jobicy as the source and keep its URL; do not start a new sync more often than once an hour. |
+| Adzuna (`adzuna.py`) | `GET https://api.adzuna.com/v1/api/jobs/{country}/search/1`, one request per target role (up to 5), 50 results each. On-site, hybrid, and remote jobs, including India. Descriptions are shortened. | Show "Jobs by Adzuna" next to results. Salaries that Adzuna predicted are discarded. |
+
+**What has been verified**
+
+- Remotive and Jobicy docs and terms were read from their GitHub READMEs ([Remotive](https://github.com/remotive-com/remote-jobs-api), [Jobicy](https://github.com/Jobicy/remote-jobs-api)).
+- Adzuna's official docs ([developer.adzuna.com](https://developer.adzuna.com/), [terms](https://developer.adzuna.com/docs/terms_of_service)) could **not** be opened from the build sandbox. Its field names and terms are unverified.
+- None of the three has been called for real from the build sandbox.
+
+**Before a public multi-user deployment:** Remotive's terms forbid using their listings to collect sign-ups. Get their permission or disable Remotive. The only built-in switch, `JOB_SOURCES_ENABLE_FEEDS=false`, disables Jobicy and Adzuna too; to drop Remotive alone, remove its registration in `registry.py`.
+
+"Jobs by Adzuna" currently appears in the source description on the Integrations page, not next to search results. Add it there before relying on Adzuna.
+
+**Adzuna setup:** create a free key at https://developer.adzuna.com/ and set `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` in `.env`. `ADZUNA_COUNTRY` is a two-letter code (default `in`, India). Restart the app.
+
+**Caching** (`apps/jobs/sources.py`): Remotive responses are reused for 6 hours and Jobicy responses for 1 hour, per URL, in the Django cache. Without Redis the cache is in memory, so a restart clears it. Adzuna responses are not cached.
+
+**Checking the sources:** this contacts each set-up feed once and prints `OK`, `FAILED`, or `NOT SET UP`. It does not read `.env` by itself, so export it first:
+
+```bash
+set -a; . ./.env; set +a    # from the repository root, if you have a .env
+cd backend && python manage.py check_sources
+```
 
 ## Greenhouse (`greenhouse`)
 
@@ -69,7 +103,7 @@ Jobs typed in by the user (`POST /jobs/manual/`). Nothing is fetched. Status sta
 
 ## Demo data (`mock`)
 
-`connectors/job_sources/mock.py` returns ten **fictional** jobs at invented companies (for example "Northwind Demo Labs" and "Contoso Demo Systems"). Every description starts with "Demo data: this is a fictional job posting used for testing and demos. The company is not real." Links point at `example.com`. The source is named "Demo data (fictional jobs)" and every job from it carries `source.is_mock: true` in the API, so the UI can label it. Posting dates are relative to the time of the search so freshness filters can be demonstrated; one job deliberately has no posting date, and two are a deliberate probable-duplicate pair. The adapter is enabled only when `JOB_SOURCES_ENABLE_MOCK` is true (default `DEBUG`; always true in the test settings).
+`connectors/job_sources/mock.py` returns ten **fictional** jobs at invented companies (for example "Northwind Demo Labs" and "Contoso Demo Systems"). Every description starts with "Demo data: this is a fictional job posting used for testing and demos. The company is not real." Links point at `example.com`. The source is named "Demo data (fictional jobs)" and every job from it carries `source.is_mock: true` in the API, so the UI can label it. Posting dates are relative to the time of the search so freshness filters can be demonstrated; one job deliberately has no posting date, and two are a deliberate probable-duplicate pair. The adapter is enabled only when `JOB_SOURCES_ENABLE_MOCK` is true (default `false`; always true in the test settings).
 
 ## Adding a source
 

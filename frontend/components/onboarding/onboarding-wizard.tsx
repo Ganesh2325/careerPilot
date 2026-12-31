@@ -3,11 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { useProfile, useSaveOnboarding } from "@/hooks/profile";
+import { useOnboardingStatus, useProfile, useSaveOnboarding } from "@/hooks/profile";
 import { cn } from "@/lib/cn";
 import {
+  furthestOpenStep,
   initialStep,
   isLastStep,
+  missingFor,
   nextStep,
   ONBOARDING_STEP_COUNT,
   ONBOARDING_STEPS,
@@ -40,11 +42,20 @@ function Wizard({ profile }: { profile: CandidateProfile }) {
   const router = useRouter();
   const save = useSaveOnboarding();
   const [step, setStep] = useState(() => initialStep(profile.onboarding_step, profile.onboarding_completed));
+  const status = useOnboardingStatus();
   const [versionId, setVersionId] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
   const saved = profile.onboarding_step;
   const current = stepByNumber(step);
+  const missing = status.data?.missing;
+  const incomplete = missingFor(missing, step);
+  const openUpTo = missing ? furthestOpenStep(missing) : step;
+
+  // Never leave the user on a step past an unfinished one.
+  useEffect(() => {
+    if (missing && !profile.onboarding_completed && step > openUpTo) setStep(openUpTo);
+  }, [missing, openUpTo, step, profile.onboarding_completed]);
 
   // Move focus to the new step's heading so keyboard and screen reader users start there.
   useEffect(() => {
@@ -76,8 +87,8 @@ function Wizard({ profile }: { profile: CandidateProfile }) {
       <nav aria-label="Onboarding steps" className="hidden lg:block">
         <ol className="grid gap-1">
           {ONBOARDING_STEPS.map((s) => {
-            const reachable = s.number <= Math.max(saved, step) || profile.onboarding_completed;
-            const done = s.number < Math.max(saved, step) || profile.onboarding_completed;
+            const reachable = s.number <= openUpTo || profile.onboarding_completed;
+            const done = s.number < Math.min(openUpTo, Math.max(saved, step)) || profile.onboarding_completed;
             return (
               <li key={s.number}>
                 <button
@@ -114,7 +125,6 @@ function Wizard({ profile }: { profile: CandidateProfile }) {
         <div className="grid gap-2">
           <p className="text-xs font-medium text-muted-foreground">
             Step {step} of {ONBOARDING_STEP_COUNT}
-            {current.optional ? " · optional" : ""}
           </p>
           <Progress value={progressPercent(step)} label="Onboarding progress" />
         </div>
@@ -149,6 +159,11 @@ function Wizard({ profile }: { profile: CandidateProfile }) {
             {current.id === "privacy" ? <PrivacyStep /> : null}
             {current.id === "finish" ? <FinishStep /> : null}
 
+            {incomplete.length && !ownSubmit ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                <span className="text-danger">*</span> Required to continue: {incomplete.join(", ")}
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
               {step > 1 ? (
                 <Button variant="ghost" onClick={() => setStep(previousStep(step))}>
@@ -156,17 +171,16 @@ function Wizard({ profile }: { profile: CandidateProfile }) {
                 </Button>
               ) : null}
               <div className="ml-auto flex flex-wrap gap-2">
-                {current.optional ? (
-                  <Button variant="outline" onClick={() => goTo(nextStep(step))}>
-                    Skip for now
-                  </Button>
-                ) : null}
                 {isLastStep(step) ? (
-                  <Button onClick={finish} loading={save.isPending}>
+                  <Button
+                    onClick={finish}
+                    loading={save.isPending}
+                    disabled={openUpTo < ONBOARDING_STEP_COUNT}
+                  >
                     Go to dashboard
                   </Button>
                 ) : !ownSubmit ? (
-                  <Button onClick={() => goTo(nextStep(step))}>
+                  <Button onClick={() => goTo(nextStep(step))} disabled={!missing || incomplete.length > 0}>
                     Continue <Icon name="chevronRight" />
                   </Button>
                 ) : null}

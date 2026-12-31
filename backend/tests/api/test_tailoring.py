@@ -496,7 +496,7 @@ def test_accept_saves_a_tailored_version_and_leaves_the_upload_untouched(
     summary = client.get("/api/v1/dashboard/summary/").json()
     assert summary["resumes"]["tailored"] == 2
     assert summary["resumes"]["count"] == 1  # uploads only
-    assert summary["pipeline"]["applications_prepared"]["tracked"] is False  # Phase 5
+    assert summary["pipeline"]["applications_prepared"]["tracked"] is False
 
 
 def test_accept_is_blocked_when_a_block_gate_fails(
@@ -679,7 +679,7 @@ def test_orchestrator_tailors_resumes_for_top_matches(client: APIClient, user: U
     assert all(by_key[k]["depends_on"] == [selection["id"]] for k in tailor_keys)
     qa = by_key["qa_review"]
     assert set(qa["depends_on"]) >= {by_key[k]["id"] for k in tailor_keys} | {selection["id"]}
-    assert by_key["outcome:prepare_applications"]["status"] == "skipped"  # Phase 5 stays skipped
+    assert by_key["outcome:prepare_applications"]["status"] == "skipped"  # not built yet
 
     report = wf["report"]
     documents = report["documents"]
@@ -697,7 +697,7 @@ def test_orchestrator_tailors_resumes_for_top_matches(client: APIClient, user: U
     assert checks["documents_quality_gates"]["passed"] is True
     failed = [c for c in report["qa"]["checks"] if not c["passed"]]
     assert report["qa"]["passed"] is True, failed
-    assert report["skipped_outcomes"] == [{"outcome": "prepare_applications", "available_in_phase": 5}]
+    assert report["skipped_outcomes"] == [{"outcome": "prepare_applications"}]
     generations = ResumeGeneration.objects.filter(owner=user)
     assert generations.count() == len(documents)
     assert all(str(g.workflow_id) == wf["id"] for g in generations)
@@ -713,7 +713,7 @@ def test_orchestrator_tailors_resumes_for_top_matches(client: APIClient, user: U
     assert listed["count"] == len(documents)
     catalog = {a["name"]: a for a in client.get(f"{AGENT}agents/").json()}
     assert catalog["resume_tailoring"]["enabled"] is True
-    assert catalog["resume_tailoring"]["phase"] == 4
+    assert catalog["resume_tailoring"]["available"] is True
 
 
 def test_max_tailored_resumes_zero_creates_no_tailor_tasks(client: APIClient, facts: dict[str, str]) -> None:

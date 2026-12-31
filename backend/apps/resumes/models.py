@@ -10,7 +10,7 @@ from apps.core.models import OwnedModel, SoftDeleteModel
 
 class ResumeKind(models.TextChoices):
     UPLOADED = "uploaded"
-    TAILORED = "tailored"  # holds accepted tailored versions for one job (Phase 4)
+    TAILORED = "tailored"  # holds accepted tailored versions for one job
 
 
 class Resume(OwnedModel, SoftDeleteModel):
@@ -30,7 +30,7 @@ class Resume(OwnedModel, SoftDeleteModel):
 
 class VersionKind(models.TextChoices):
     ORIGINAL_UPLOAD = "original_upload"
-    TAILORED = "tailored"  # an accepted ResumeGeneration rendered to PDF (Phase 4); never extracted
+    TAILORED = "tailored"  # an accepted ResumeGeneration rendered to PDF; never extracted
 
 
 class ScanStatus(models.TextChoices):
@@ -74,7 +74,7 @@ class ResumeVersion(OwnedModel):
         constraints = [models.UniqueConstraint(fields=["resume", "version_number"], name="unique_resume_version")]
 
 
-# Phase 4: tailoring ------------------------------------------------------------------------------
+# Tailoring ------------------------------------------------------------------------------
 
 
 class GenerationStatus(models.TextChoices):

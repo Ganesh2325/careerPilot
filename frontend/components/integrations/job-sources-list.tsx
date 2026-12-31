@@ -16,8 +16,7 @@ function SourceRow({ source }: { source: JobSource }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-medium">{source.name}</p>
         {source.is_mock ? <Badge tone="warning">Demo data</Badge> : null}
-        {source.available ? <Badge tone="success">Available</Badge> : <Badge>Not available</Badge>}
-        <Badge>Permission: {humanize(source.permission_status)}</Badge>
+        {source.available ? <Badge tone="success">On</Badge> : <Badge tone="warning">Needs a free key</Badge>}
       </div>
       <dl className="grid gap-x-6 gap-y-1 text-sm text-muted-foreground sm:grid-cols-2">
         <div>
@@ -49,6 +48,9 @@ function SourceRow({ source }: { source: JobSource }) {
           </div>
         ) : null}
       </dl>
+      {!source.available && source.setup_hint ? (
+        <p className="text-sm text-foreground">{source.setup_hint}</p>
+      ) : null}
       {source.docs_url || source.terms_url ? (
         <div className="flex flex-wrap gap-4 text-sm">
           {source.docs_url ? <ExternalLink href={source.docs_url}>API documentation</ExternalLink> : null}
@@ -63,7 +65,8 @@ export function JobSourcesList() {
   const sources = useJobSources();
   if (sources.isPending) return <SkeletonList rows={3} label="Loading job sources" />;
   if (sources.isError) return <ErrorState error={sources.error} onRetry={() => sources.refetch()} />;
-  if (!sources.data.length)
+  const usable = sources.data.filter((source) => source.available || source.setup_hint);
+  if (!usable.length)
     return (
       <EmptyState
         title="No job sources configured"
@@ -72,7 +75,7 @@ export function JobSourcesList() {
     );
   return (
     <ul className="grid gap-3">
-      {sources.data.map((source) => (
+      {usable.map((source) => (
         <SourceRow key={source.key} source={source} />
       ))}
     </ul>

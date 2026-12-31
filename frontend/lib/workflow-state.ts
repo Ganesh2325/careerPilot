@@ -130,7 +130,7 @@ function llmFrom(value: unknown): AgentTask["llm"] | undefined {
 // ----------------------------------------------------------------------------- derivation
 
 /**
- * Stage status from the stage's tasks. Stages without tasks (for example `later_phases`, or
+ * Stage status from the stage's tasks. Stages without tasks (for example `later_steps`, or
  * steps the orchestrator runs itself) keep the status the server sent.
  */
 export function deriveStageStatus(current: StageStatus, tasks: readonly AgentTask[]): StageStatus {

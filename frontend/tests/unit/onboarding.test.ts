@@ -8,6 +8,8 @@ import {
   nextStep,
   ONBOARDING_STEP_COUNT,
   ONBOARDING_STEPS,
+  furthestOpenStep,
+  missingFor,
   previousStep,
   progressPercent,
   stepByNumber,
@@ -21,9 +23,7 @@ describe("onboarding steps", () => {
       ONBOARDING_STEPS.map((s) => s.number),
       [1, 2, 3, 4, 5, 6, 7, 8, 9],
     );
-    assert.equal(stepByNumber(1).optional, false);
-    assert.equal(stepByNumber(9).optional, false);
-    assert.ok(ONBOARDING_STEPS.slice(1, 8).every((s) => s.optional));
+    assert.equal(stepByNumber(1).id, "basics");
   });
 
   it("clamps and navigates within bounds", () => {
@@ -53,5 +53,18 @@ describe("onboarding steps", () => {
     assert.equal(progressPercent(1), 0);
     assert.equal(progressPercent(5), 50);
     assert.equal(progressPercent(9), 100);
+  });
+});
+
+describe("required onboarding details", () => {
+  it("blocks every step after the first unfinished one", () => {
+    assert.equal(furthestOpenStep({ basics: ["Phone"] }), 1);
+    assert.equal(furthestOpenStep({ basics: [], resume: [], companies: ["Industries"] }), 6);
+    assert.equal(furthestOpenStep({}), 9);
+  });
+
+  it("lists what the current step still needs", () => {
+    assert.deepEqual(missingFor({ basics: ["Phone"] }, 1), ["Phone"]);
+    assert.deepEqual(missingFor(undefined, 1), []);
   });
 });

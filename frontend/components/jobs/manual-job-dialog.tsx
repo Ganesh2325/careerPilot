@@ -122,7 +122,7 @@ export function ManualJobDialog({ open, onClose }: { open: boolean; onClose: () 
             <Input {...c} value={values.company_name} onChange={(e) => set("company_name", e.target.value)} />
           )}
         </Field>
-        <Field label="Location" error={errors.location_text} optionalLabel>
+        <Field label="Location" error={errors.location_text}>
           {(c) => (
             <Input
               {...c}
@@ -146,7 +146,7 @@ export function ManualJobDialog({ open, onClose }: { open: boolean; onClose: () 
             </Select>
           )}
         </Field>
-        <Field label="Application URL" error={errors.apply_url} optionalLabel>
+        <Field label="Application URL" error={errors.apply_url}>
           {(c) => (
             <Input
               {...c}
@@ -157,12 +157,7 @@ export function ManualJobDialog({ open, onClose }: { open: boolean; onClose: () 
             />
           )}
         </Field>
-        <Field
-          label="Posting date"
-          error={errors.posted_at}
-          optionalLabel
-          hint="Leave empty if you do not know it."
-        >
+        <Field label="Posting date" error={errors.posted_at} hint="Leave empty if you do not know it.">
           {(c) => (
             <Input
               {...c}

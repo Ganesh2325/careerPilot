@@ -68,6 +68,13 @@ TEMPLATES = [
 ]
 
 DATABASES = {"default": database_from_url(env_str("DATABASE_URL", f"sqlite:///{BASE_DIR / 'db.sqlite3'}"))}
+if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
+    # Wait for the write lock instead of failing with "database is locked" when requests overlap.
+    DATABASES["default"]["OPTIONS"] = {
+        "timeout": 30,
+        "transaction_mode": "IMMEDIATE",
+        "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+    }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "accounts.User"
 
@@ -138,6 +145,8 @@ else:
 CELERY_BROKER_URL = env_str("CELERY_BROKER_URL", REDIS_URL or "memory://")
 CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", not REDIS_URL)
 CELERY_TASK_EAGER_PROPAGATES = True
+# Without a worker (eager mode), run slow jobs on a background thread so requests return at once.
+BACKGROUND_THREAD = env_bool("BACKGROUND_THREAD", CELERY_TASK_ALWAYS_EAGER)
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
@@ -162,7 +171,13 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 # Job sources (see docs/integrations.md). The mock source serves fictional demo jobs only.
-JOB_SOURCES_ENABLE_MOCK = env_bool("JOB_SOURCES_ENABLE_MOCK", DEBUG)
+# Fictional demo jobs are off unless asked for, so results are real postings.
+JOB_SOURCES_ENABLE_MOCK = env_bool("JOB_SOURCES_ENABLE_MOCK", False)
+JOB_SOURCES_ENABLE_FEEDS = env_bool("JOB_SOURCES_ENABLE_FEEDS", True)  # Remotive, Jobicy, Adzuna
+# Free key from https://developer.adzuna.com/ adds jobs located in India (and other countries).
+ADZUNA_APP_ID = env_str("ADZUNA_APP_ID", "")
+ADZUNA_APP_KEY = env_str("ADZUNA_APP_KEY", "")
+ADZUNA_COUNTRY = env_str("ADZUNA_COUNTRY", "in").lower()
 JOB_SOURCES_HTTP_TIMEOUT = float(env_int("JOB_SOURCES_HTTP_TIMEOUT", 15))
 JOB_SOURCES_USER_AGENT = env_str(
     "JOB_SOURCES_USER_AGENT", "CareerPilotBot/0.1 (+https://github.com/Ganesh2325/careerPilot)"

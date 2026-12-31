@@ -169,9 +169,7 @@ function PipelineCard({ data }: { data: DashboardSummary }) {
                 {metric.tracked && metric.value !== null ? (
                   <span className="text-xl font-semibold tabular-nums">{metric.value}</span>
                 ) : (
-                  <span className="text-sm text-muted-foreground">
-                    Not tracked yet · Phase {metric.available_in_phase}
-                  </span>
+                  <span className="text-sm text-muted-foreground">Not tracked yet</span>
                 )}
               </dd>
             </div>

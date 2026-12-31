@@ -1,4 +1,4 @@
-// /api/v1/agent/* (Phase 3 contract: chat, conversations, workflows, events, activity, settings, usage).
+// /api/v1/agent/* (chat, conversations, workflows, events, activity, settings, usage).
 import type {
   AgentActivity,
   AgentDefinition,

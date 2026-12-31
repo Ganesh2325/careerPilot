@@ -9,6 +9,7 @@ import type {
   Paginated,
   ProfileVersion,
 } from "../types.ts";
+import type { MissingByStep } from "../onboarding.ts";
 import { api } from "./instance.ts";
 
 export function getProfile(): Promise<CandidateProfile> {
@@ -72,6 +73,10 @@ export function reviewFacts(body: { verify?: string[]; reject?: string[] }): Pro
     method: "POST",
     json: { verify: body.verify ?? [], reject: body.reject ?? [] },
   });
+}
+
+export function getOnboardingStatus(): Promise<{ missing: MissingByStep }> {
+  return api().request<{ missing: MissingByStep }>("/profile/onboarding/");
 }
 
 export function listProfileVersions(page = 1): Promise<Paginated<ProfileVersion>> {

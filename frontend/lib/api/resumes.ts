@@ -1,4 +1,4 @@
-// /api/v1/resumes/* (backend/apps/resumes/api.py). Phase 4 adds the master document, tailoring,
+// /api/v1/resumes/* (backend/apps/resumes/api.py). Includes the master document, tailoring,
 // generations, change revert/restore, accept, and PDF/DOCX export.
 import type {
   ExportFormat,
@@ -70,7 +70,7 @@ export function downloadResumeVersion(id: string): Promise<DownloadResult> {
   return api().download(`/resumes/versions/${encodeURIComponent(id)}/file/`);
 }
 
-// ----------------------------------------------------------------------------- Phase 4
+// ----------------------------------------------------------------------------- tailoring
 
 /** The master resume built from verified facts. 422 `no_verified_facts` when there are none. */
 export function getMasterDocument(): Promise<MasterDocumentResponse> {

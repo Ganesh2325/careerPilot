@@ -682,15 +682,15 @@ def test_jobs_endpoints_require_authentication(anon: APIClient) -> None:
 def test_dashboard_tracks_jobs_discovered(client: APIClient) -> None:
     client.post("/api/v1/profile/search-profiles/", {"name": "Any", "target_titles": ["Engineer"]}, format="json")
     before = client.get("/api/v1/dashboard/summary/").json()
-    assert before["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True, "available_in_phase": 2}
+    assert before["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True}
     assert {"code": "run_job_search", "title": "Run your first job search", "href": "/jobs"} in before["next_actions"]
 
     run = search(client, sources=["mock"])  # uses the default profile: titles containing "Engineer"
-    assert run["totals"]["new"] == 7
+    assert run["totals"]["new"] == 9  # "Engineer" also matches "Developer" titles
     job = listing_by_title(client, "DevOps Engineer")
     client.post(f"{JOBS}{job['id']}/reject/", {}, format="json")
     after = client.get("/api/v1/dashboard/summary/").json()
-    assert after["pipeline"]["jobs_discovered"] == {"value": 6, "tracked": True, "available_in_phase": 2}
+    assert after["pipeline"]["jobs_discovered"] == {"value": 8, "tracked": True}
     assert "run_job_search" not in [a["code"] for a in after["next_actions"]]
     assert "Job search started" in [a["label"] for a in after["recent_activity"]]
 

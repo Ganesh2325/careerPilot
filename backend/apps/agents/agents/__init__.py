@@ -1,4 +1,4 @@
-"""Agent registry. Phase 3 and 4 agents run; later-phase agents are listed (disabled) so the UI can show them."""
+"""Agent registry. Built agents run; planned ones are listed (disabled) so the UI can show them."""
 
 from __future__ import annotations
 
@@ -27,14 +27,13 @@ AGENTS: dict[str, Agent] = {
     )
 }
 
-# Not implemented yet. Listed with their phase; they hold no tools and never run.
+# Not built yet. Listed as coming soon; they hold no tools and never run.
 LATER_AGENTS: tuple[dict[str, Any], ...] = (
     {
         "name": "company_intelligence",
         "title": "Company intelligence",
         "description": "Researches companies from cited public sources.",
         "kind": "llm",
-        "phase": 7,
         "timeout_s": 120,
     },
     {
@@ -42,7 +41,6 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "title": "Cover letter",
         "description": "Drafts cover letters from verified facts and cited company research.",
         "kind": "llm",
-        "phase": 5,
         "timeout_s": 90,
     },
     {
@@ -50,7 +48,6 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "title": "Application preparation",
         "description": "Prepares application packages for your per-application approval.",
         "kind": "hybrid",
-        "phase": 5,
         "timeout_s": 90,
     },
     {
@@ -58,7 +55,6 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "title": "Recruiter outreach",
         "description": "Finds public recruiter contacts and drafts messages. Never sends anything.",
         "kind": "llm",
-        "phase": 7,
         "timeout_s": 60,
     },
     {
@@ -66,7 +62,6 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "title": "Application tracking",
         "description": "Tracks application status through a server-side state machine.",
         "kind": "deterministic",
-        "phase": 5,
         "timeout_s": 10,
     },
     {
@@ -74,7 +69,6 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "title": "Interview preparation",
         "description": "Prepares interview material from the job, your facts, and company research.",
         "kind": "llm",
-        "phase": 7,
         "timeout_s": 120,
     },
 )
@@ -89,7 +83,7 @@ def agent_title(name: str) -> str:
 def catalog(enabled_agents: list[str]) -> list[dict[str, Any]]:
     entries = [catalog_entry(a, enabled=a.name in enabled_agents) for a in AGENTS.values()]
     for later in LATER_AGENTS:
-        entries.append({**later, "permissions": [], "max_attempts": 0, "enabled": False})
+        entries.append({**later, "permissions": [], "max_attempts": 0, "enabled": False, "available": False})
     return entries
 
 

@@ -24,7 +24,7 @@ from common.security.url_safety import Resolver, UnsafeUrlError, system_resolver
 
 USER_AGENT = "CareerPilotBot/0.1 (+https://github.com/Ganesh2325/careerPilot)"
 DEFAULT_TIMEOUT = 15.0
-DEFAULT_MAX_BYTES = 3 * 1024 * 1024
+DEFAULT_MAX_BYTES = 15 * 1024 * 1024
 DEFAULT_MAX_REDIRECTS = 3
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
@@ -103,14 +103,28 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 def default_transport(request: HttpRequest) -> HttpResponse:
-    """Standard-library transport that connects to the pre-validated address."""
+    """Standard-library transport that connects to the pre-validated addresses.
+
+    Each address is tried in turn, IPv4 first: many home networks resolve IPv6 addresses they cannot reach.
+    """
+    addresses = sorted(request.addresses, key=lambda a: ":" in a)
+    for address in addresses[:-1]:
+        try:
+            return _request_via(request, address)
+        except HttpClientError as exc:
+            if exc.code not in {"connection_failed", "timeout"}:
+                raise
+    return _request_via(request, addresses[-1])
+
+
+def _request_via(request: HttpRequest, address: str) -> HttpResponse:
     parts = urlsplit(request.url)
     target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     conn: http.client.HTTPConnection
     if parts.scheme == "https":
-        conn = _PinnedHTTPSConnection(request.host, request.port, address=request.addresses[0], timeout=request.timeout)
+        conn = _PinnedHTTPSConnection(request.host, request.port, address=address, timeout=request.timeout)
     else:
-        conn = _PinnedHTTPConnection(request.host, request.port, address=request.addresses[0], timeout=request.timeout)
+        conn = _PinnedHTTPConnection(request.host, request.port, address=address, timeout=request.timeout)
     try:
         conn.request(request.method, target, headers=dict(request.headers))
         response = conn.getresponse()

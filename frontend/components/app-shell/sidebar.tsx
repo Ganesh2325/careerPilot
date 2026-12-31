@@ -35,9 +35,9 @@ export function Sidebar({ pathname, autoFocus = false }: { pathname: string; aut
               >
                 <Icon name={item.icon} className="h-[18px] w-[18px]" />
                 <span className="flex-1 truncate">{item.label}</span>
-                {item.phase ? (
+                {item.soon ? (
                   <span className="rounded-full border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
-                    <span className="sr-only">Coming in </span>Phase {item.phase}
+                    <span className="sr-only">Coming </span>Soon
                   </span>
                 ) : null}
               </Link>

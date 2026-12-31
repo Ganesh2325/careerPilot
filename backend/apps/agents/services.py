@@ -36,7 +36,7 @@ from .models import (
     TaskStatus,
 )
 from .presenters import iso, message_dict, task_dict, workflow_summary
-from .tools import PHASE3_SCOPE, ToolBox
+from .tools import WORKFLOW_SCOPE, ToolBox
 
 
 def _not_found(what: str) -> DomainError:
@@ -154,11 +154,11 @@ def interpretation_text(
     if later:
         text += (
             " Not available yet: "
-            + "; ".join(f"{LATER_OUTCOMES[o][2].lower()} (Phase {LATER_OUTCOMES[o][1]})" for o in later)
+            + "; ".join(LATER_OUTCOMES[o][1].lower() for o in later)
             + ". Nothing will be submitted or sent."
         )
     if intent.skip_applied:
-        text += " Applications are not tracked until Phase 5, so I cannot skip companies you already applied to yet."
+        text += " Application tracking is not available yet, so I cannot skip companies you already applied to."
     if sources == 0:
         text += " No job source can run right now; add a company job board or enable a source to get results."
     return text[:8000]
@@ -187,7 +187,7 @@ def chat(
     else:
         profile = profiles.filter(is_active=True).order_by("-is_default", "name").first()
 
-    tools = ToolBox(user=user, workflow=None, granted=IntentParserAgent.permissions & PHASE3_SCOPE)
+    tools = ToolBox(user=user, workflow=None, granted=IntentParserAgent.permissions & WORKFLOW_SCOPE)
     intent, source, records, fallback = IntentParserAgent().interpret(tools, message)
     needs_clarification = not intent.roles and not (profile and profile.target_titles)
     snapshot = None if needs_clarification else engine.workflow_settings(user)

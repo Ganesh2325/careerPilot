@@ -17,10 +17,10 @@ def test_new_user_dashboard_shows_next_actions_and_untracked_metrics(make_user) 
     summary = client.get("/api/v1/dashboard/summary/").json()
     codes = [a["code"] for a in summary["next_actions"]]
     assert codes == ["verify_email", "upload_resume", "set_preferences", "finish_onboarding"]
-    assert summary["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True, "available_in_phase": 2}
-    assert summary["pipeline"]["shortlisted"] == {"value": 0, "tracked": True, "available_in_phase": 3}
-    assert summary["pipeline"]["relevant_opportunities"] == {"value": 0, "tracked": True, "available_in_phase": 3}
-    assert summary["pipeline"]["applications_prepared"] == {"value": None, "tracked": False, "available_in_phase": 5}
+    assert summary["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True}
+    assert summary["pipeline"]["shortlisted"] == {"value": 0, "tracked": True}
+    assert summary["pipeline"]["relevant_opportunities"] == {"value": 0, "tracked": True}
+    assert summary["pipeline"]["applications_prepared"] == {"value": None, "tracked": False}
     assert summary["resumes"] == {"count": 0, "latest_extraction_status": None, "tailored": 0}
 
 
@@ -65,7 +65,11 @@ def test_scenario_a_new_user_end_to_end(anon: APIClient) -> None:
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {access.json()['access']}")
 
-    client.patch("/api/v1/profile/", {"headline": "Backend developer", "location": "Pune"}, format="json")
+    client.patch(
+        "/api/v1/profile/",
+        {"headline": "Backend developer", "location": "Pune", "phone": "+91 90000 00000"},
+        format="json",
+    )
     client.patch("/api/v1/profile/onboarding/", {"step": 2}, format="json")
     file = SimpleUploadedFile("aarav.txt", fixture_bytes())
     uploaded = client.post("/api/v1/resumes/upload/", {"file": file}, format="multipart").json()
@@ -85,6 +89,8 @@ def test_scenario_a_new_user_end_to_end(anon: APIClient) -> None:
             "work_modes": ["remote", "hybrid"],
             "experience_levels": ["fresher"],
             "required_skills": ["Java", "Python"],
+            "employment_types": ["full_time"],
+            "industries": ["Software"],
         },
         format="json",
     )

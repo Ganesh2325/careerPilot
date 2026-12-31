@@ -1,6 +1,6 @@
 # Resume Processing and Tailoring
 
-Status: Phase 4 backend as built. API shapes are in [api-reference.md](api-reference.md#resume-tailoring-phase-4); tables in [database-design.md](database-design.md#phase-4-resume-tailoring); the orchestrator integration in [AGENT_ARCHITECTURE.md section 12](AGENT_ARCHITECTURE.md#12-phase-4-as-built-resume-tailoring).
+Status: backend as built. API shapes are in [api-reference.md](api-reference.md#resume-tailoring); tables in [database-design.md](database-design.md#resume-tailoring); the orchestrator integration in [AGENT_ARCHITECTURE.md section 12](AGENT_ARCHITECTURE.md#12-resume-tailoring-as-built).
 
 ## 1. Pipeline
 
@@ -21,7 +21,7 @@ flowchart LR
 
 | Step | Code | Framework |
 |---|---|---|
-| Extraction | `backend/apps/resumes/extraction/` ([AGENT_ARCHITECTURE.md 5.1](AGENT_ARCHITECTURE.md#51-resume-intelligence-phase-1-deterministic-stage)) | none |
+| Extraction | `backend/apps/resumes/extraction/` ([AGENT_ARCHITECTURE.md 5.1](AGENT_ARCHITECTURE.md#51-resume-intelligence-deterministic-stage)) | none |
 | Master document, keywords, tailoring, rephrase validator, gates | `backend/apps/resumes/tailoring/` | none |
 | Layout, PDF, DOCX, plain text | `backend/apps/resumes/rendering/` | none |
 | Service, API, Celery task | `backend/apps/resumes/generation.py`, `generation_api.py`, `tasks.py` | Django |
@@ -46,7 +46,7 @@ An upload is validated by content, its text extracted with line numbers, and eve
 
 ## 4. Job keywords
 
-`tailoring/keywords.py` `extract_job_keywords(title, description_text, skills)` reuses the Phase 3 scorer's split (`ai.matching.scoring.split_requirements`): headings such as "Requirements" start required sections, "Nice to have" or "Preferred" start preferred ones, inline "is a plus" marks a sentence as preferred, and skills outside any section count as required. Keywords are canonical taxonomy names, never free text.
+`tailoring/keywords.py` `extract_job_keywords(title, description_text, skills)` reuses the match scorer's split (`ai.matching.scoring.split_requirements`): headings such as "Requirements" start required sections, "Nice to have" or "Preferred" start preferred ones, inline "is a plus" marks a sentence as preferred, and skills outside any section count as required. Keywords are canonical taxonomy names, never free text.
 
 For each keyword: `in_profile` (the verified skill universe: skill facts, project technologies, and skills named in any verified text), `in_original` (master document), `in_tailored` (tailored document). `gaps` are the keywords not in the profile. Coverage is the share of required (or preferred) keywords present, 1.0 when there are none. Contact details and URLs are not counted as skill mentions (a GitHub profile link does not claim the skill "GitHub").
 
@@ -107,7 +107,7 @@ Only for `tailored` generations, and only with a real model (the mock provider n
 - **Layout** (`rendering/layout.py`): A4 595 × 842 pt or Letter 612 × 792 pt, single column. Name bold 18 pt centered; contact line at body size; section headings bold 11.5 pt uppercase with a rule; item heading bold with the dates right-aligned on the same line; subheading regular; bullets with a hanging indent; skills as "Category: a, b, c". Words are wrapped with Helvetica widths. Page breaks keep a section heading with its first item, an item heading with its first bullet, and each bullet whole.
 - **Fit** (`fit`): tries (10.5 pt, 0.7 in), (10.5, 0.6), (10.5, 0.5), (10.25, 0.5), (10, 0.5) and returns the first that fits; otherwise the minimum with `fits: false`. `layout_document` refuses a body font below 10 pt or margins below 0.5 in.
 - **PDF** (`rendering/pdf.py`): PDF 1.4 with the standard Type 1 fonts Helvetica and Helvetica-Bold, WinAnsiEncoding, no embedding; every line drawn with `Tj`, so text is selectable and extractable; link annotations for the email and URLs; info dictionary with Title and Producer "CareerPilot"; byte-exact xref table; Flate-compressed content.
-- **DOCX** (`rendering/docx.py`): `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`, `word/styles.xml` (Normal, Title, Heading1, Heading2, ListBullet, Hyperlink), `word/numbering.xml` (bullet list), `word/_rels/document.xml.rels` (external hyperlinks), `docProps/core.xml`. One column of paragraphs; no tables, text boxes, images, headers, or footers; page size and margins from the PDF layout; Arial (metric-compatible with Helvetica). The Phase 0 extractor accepts and reads it.
+- **DOCX** (`rendering/docx.py`): `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`, `word/styles.xml` (Normal, Title, Heading1, Heading2, ListBullet, Hyperlink), `word/numbering.xml` (bullet list), `word/_rels/document.xml.rels` (external hyperlinks), `docProps/core.xml`. One column of paragraphs; no tables, text boxes, images, headers, or footers; page size and margins from the PDF layout; Arial (metric-compatible with Helvetica). The resume extractor accepts and reads it.
 - **Plain text** (`rendering/text.py`): used for keyword checks and stored as the tailored version's `extracted_text`.
 
 ## 9. Page-limit policy
@@ -136,7 +136,7 @@ Accept re-runs the gates, renders the PDF, stores it at `users/{uid}/resumes/{uu
 | Reuse the original when it already fits | `plan_tailoring` decision | `test_reuse_original_when_master_already_fits_and_leads_with_keywords`, `test_reuse_original_ignores_immaterial_reordering`, `test_aligned_job_reuses_the_original` (Scenario E) |
 | The upload is never modified; no facts imported from generated PDFs | `accept_generation`, `run_extraction` guard | `test_accept_saves_a_tailored_version_and_leaves_the_upload_untouched` |
 | Font and margin minimums | `layout_document`, `fit`, `page_count` gate | `test_fit_shrinks_margins_then_font_and_never_below_minimums`, `test_page_count_blocks_when_over_the_limit` |
-| Readable by applicant tracking systems | PDF text drawn with `Tj`; `ats_readability` gate | `test_pdf_is_valid_and_text_is_extractable`, `test_docx_round_trips_through_the_phase0_extractor`, `test_ats_readability_fails_on_unsupported_characters` |
+| Readable by applicant tracking systems | PDF text drawn with `Tj`; `ats_readability` gate | `test_pdf_is_valid_and_text_is_extractable`, `test_docx_round_trips_through_the_extractor`, `test_ats_readability_fails_on_unsupported_characters` |
 | A failing block gate stops acceptance | `accept_generation` | `test_accept_is_blocked_when_a_block_gate_fails` |
 
 ## 12. Limitations

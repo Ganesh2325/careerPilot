@@ -24,6 +24,7 @@ class JobDiscoveryAgent(Agent):
     description = "Searches one permitted job source and stores what it finds, with provenance."
     permissions = frozenset({"jobs.search_source", "jobs.write"})
     timeout_s = 90
+    max_attempts = 2  # stays within the strictest provider limit (two requests a minute)
 
     def run(self, ctx: AgentContext) -> AgentResult:
         key = ctx.input["source_key"]
@@ -163,8 +164,8 @@ class PrefilterAgent(Agent):
         limitations = []
         if criteria.get("skip_applied"):
             limitations.append(
-                "You asked to skip companies you already applied to. CareerPilot does not track applications until "
-                "Phase 5, so no jobs were removed for that reason."
+                "You asked to skip companies you already applied to. CareerPilot does not track applications yet, "
+                "so no jobs were removed for that reason."
             )
         output = {
             "kept": [j["id"] for j in kept],

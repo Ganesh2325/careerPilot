@@ -366,11 +366,7 @@ class ReportCompilerAgent(Agent):
             "hiring outcomes."
         )
 
-        skipped_outcomes = [
-            {"outcome": o, "available_in_phase": LATER_OUTCOMES[o][1]}
-            for o in ctx.intent.outcomes
-            if o in LATER_OUTCOMES
-        ]
+        skipped_outcomes = [{"outcome": o} for o in ctx.intent.outcomes if o in LATER_OUTCOMES]
         interpretation = {
             "roles": list(criteria.get("roles") or []),
             "locations": list(criteria.get("locations") or []),
@@ -504,7 +500,7 @@ class ReportCompilerAgent(Agent):
         if skipped:
             overview += (
                 " Requested steps that are not available yet: "
-                + ", ".join(f"{s['outcome'].replace('_', ' ')} (Phase {s['available_in_phase']})" for s in skipped)
+                + ", ".join(s["outcome"].replace("_", " ") for s in skipped)
                 + ". Nothing was submitted or sent."
             )
         recs = []

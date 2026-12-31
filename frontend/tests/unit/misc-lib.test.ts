@@ -6,6 +6,7 @@ import { currentConsents } from "../../lib/consents.ts";
 import {
   isNavItemActive,
   NAV_ITEMS,
+  needsOnboarding,
   safeNextPath,
   signInPath,
   UPCOMING_FEATURES,
@@ -18,18 +19,18 @@ import { precheckResumeFile, uploadErrorMessage } from "../../lib/upload.ts";
 import { USER } from "./helpers.ts";
 
 describe("navigation", () => {
-  it("has the 12 sidebar items with phases for later screens", () => {
+  it("has the 12 sidebar items with unbuilt screens marked", () => {
     assert.equal(NAV_ITEMS.length, 12);
-    const phases = Object.fromEntries(NAV_ITEMS.filter((i) => i.phase).map((i) => [i.label, i.phase]));
-    assert.deepEqual(phases, {
-      "My Applications": 5,
-      "Company Intelligence": 7,
-      "Recruiter Outreach": 7,
-      "Interview Preparation": 7,
-    });
-    for (const item of NAV_ITEMS.filter((i) => i.phase)) {
+    const unbuilt = Object.fromEntries(NAV_ITEMS.filter((i) => i.soon).map((i) => [i.label, i.soon]));
+    assert.deepEqual(Object.keys(unbuilt), [
+      "My Applications",
+      "Company Intelligence",
+      "Recruiter Outreach",
+      "Interview Preparation",
+    ]);
+    for (const item of NAV_ITEMS.filter((i) => i.soon)) {
       const key = item.href.slice(1) as keyof typeof UPCOMING_FEATURES;
-      assert.equal(UPCOMING_FEATURES[key].phase, item.phase, item.label);
+      assert.ok(UPCOMING_FEATURES[key].summary, item.label);
     }
   });
 
@@ -153,7 +154,17 @@ describe("search profile validation", () => {
   });
 
   it("checks salary rules like the backend", () => {
-    const base = { ...emptySearchProfile(), name: "Backend", target_titles: ["Engineer"] };
+    const base = {
+      ...emptySearchProfile(),
+      name: "Backend",
+      target_titles: ["Engineer"],
+      locations: ["India"],
+      work_modes: ["remote" as const],
+      employment_types: ["full_time" as const],
+      experience_levels: ["fresher" as const],
+      required_skills: ["Java"],
+      industries: ["Software"],
+    };
     assert.deepEqual(validateSearchProfile(base), {});
     assert.equal(
       validateSearchProfile({ ...base, min_salary: 100 }).salary_currency,
@@ -217,5 +228,15 @@ describe("query keys", () => {
     assert.deepEqual(queryKeys.resume("1").slice(0, 1), queryKeys.resumes);
     assert.deepEqual(queryKeys.companies("target").slice(0, 2), queryKeys.companies());
     assert.deepEqual(queryKeys.searchRun("r").slice(0, 2), queryKeys.searchRuns);
+  });
+});
+
+describe("onboarding gate", () => {
+  it("redirects unfinished accounts everywhere except onboarding and settings", () => {
+    assert.equal(needsOnboarding(false, "/dashboard"), true);
+    assert.equal(needsOnboarding(false, "/assistant"), true);
+    assert.equal(needsOnboarding(false, "/onboarding"), false);
+    assert.equal(needsOnboarding(false, "/settings/privacy"), false);
+    assert.equal(needsOnboarding(true, "/dashboard"), false);
   });
 });

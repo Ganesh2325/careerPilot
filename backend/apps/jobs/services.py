@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -20,7 +21,9 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
 
+from ai.matching.scoring import location_matches
 from apps.audit.services import record
+from apps.core.background import run_in_background
 from apps.core.exceptions import DomainError
 from apps.preferences.models import CareerSearchProfile, CompanyPreference, CompanyPreferenceKind
 from common.security.url_safety import UnsafeUrlError, validate_public_url
@@ -707,7 +710,7 @@ def start_search(
 def _enqueue_search(run_id: Any) -> None:
     from .tasks import run_job_search
 
-    run_job_search.delay(str(run_id))
+    run_in_background(run_job_search.delay, str(run_id))
 
 
 def get_search_run(user: Any, run_id: Any) -> JobSearchRun:
@@ -718,7 +721,10 @@ def get_search_run(user: Any, run_id: Any) -> JobSearchRun:
 
 
 def _tokens(text: str) -> set[str]:
-    return set(normalize_title(text).split())
+    title = normalize_title(text)
+    title = re.sub(r"\b(back|front) end\b", r"\1end", title)
+    title = re.sub(r"\bfull stack\b", "fullstack", title)
+    return {"engineer" if word == "developer" else word for word in title.split()}
 
 
 def matches_query(job: NormalizedJob, query: SourceQuery, now: datetime) -> bool:
@@ -728,12 +734,8 @@ def matches_query(job: NormalizedJob, query: SourceQuery, now: datetime) -> bool
         if not any((words := _tokens(k)) and words <= title for k in query.keywords):
             return False
     if query.locations:
-        location = normalize_location(job.location_text)
-        wanted = [normalize_location(loc) for loc in query.locations]
-        remote_ok = "remote" in wanted and (
-            detect_work_mode(job.title, job.location_text, "", hint=job.work_mode_hint) == "remote"
-        )
-        if not remote_ok and not any(w and w in location for w in wanted):
+        mode = detect_work_mode(job.title, job.location_text, "", hint=job.work_mode_hint)
+        if not any(location_matches(job.location_text, mode, wanted) for wanted in query.locations):
             return False
     return not (query.freshness_days and not within_days(job.posted_at, query.freshness_days, now))
 

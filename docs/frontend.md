@@ -14,16 +14,26 @@ for all server state, and Tailwind CSS 4. Setup and scripts are in `frontend/REA
 | `components/<area>/` | Screen components. Route files stay thin: they export `metadata` and render one component.                                                                                                                                           |
 | `hooks/`             | TanStack Query hooks per API area, with the cache invalidation for each mutation.                                                                                                                                                    |
 | `lib/`               | Framework-free modules (no React, no Next.js). Relative imports use explicit `.ts` extensions so Node can run them directly for tests.                                                                                               |
-| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for Phase 3; Phase 4 tailoring is in `resumes.ts`).                                |
+| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for the agents; tailoring is in `resumes.ts`).                                |
 | `lib/types.ts`       | Shared API types, mirroring the backend serializers.                                                                                                                                                                                 |
 | `lib/query-keys.ts`  | Every query key.                                                                                                                                                                                                                     |
 | `tests/unit/`        | `node:test` suites for `lib/`.                                                                                                                                                                                                       |
 
-Screens for later phases (My Applications, Company Intelligence, Recruiter Outreach, Interview
+Screens for features that are not built yet (My Applications, Company Intelligence, Recruiter Outreach, Interview
 Preparation) render the shared `ComingSoon` component, which explains what the screen will do. They
 contain no data and no actions.
 
-## Phase 3 screens (multi-agent orchestrator)
+## Onboarding
+
+`/onboarding` is a nine-step wizard (`components/onboarding/`, `lib/onboarding.ts`). It reads
+`GET profile/onboarding/` every 2 s; Continue stays disabled while the current step has missing items, and
+steps after the first incomplete one cannot be opened until onboarding is completed. The server rejects an
+early finish with `422 onboarding_incomplete`.
+
+`components/app-shell/onboarding-gate.tsx` redirects a signed-in user who has not finished onboarding to
+`/onboarding`. `/onboarding` and `/settings` stay reachable.
+
+## Multi-agent orchestrator screens
 
 | Route                    | Component                                     | Endpoints                                                                                                                                                                         |
 | ------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,14 +61,14 @@ contain no data and no actions.
   shows a "needs review" warning first), top matches (score ring, category, owned skills versus missing
   skills styled as gaps, reasons, explanation with "AI explanation" or "Rule-based explanation"), other
   evaluated, filtered out, skill-gap bars, sources, recommendations, limitations, skipped outcomes
-  ("Available in Phase N"), next steps, cost. "Copy report as text" uses `lib/report-text.ts`; "Download
+  ("Coming soon"), next steps, cost. "Copy report as text" uses `lib/report-text.ts`; "Download
   JSON" saves the report object.
 - **Agent Activity.** Orchestrator status, agent cards (definitions joined with runtime activity by
-  name; later-phase agents are shown disabled with "Phase N"), recent tasks with retry, and paginated
+  name; agents that are not built yet are shown disabled with "Coming soon"), recent tasks with retry, and paginated
   workflow history with a status filter. `activity/` is polled every 3 s while a workflow runs and every
   30 s otherwise, and not at all while the tab is hidden (`document.visibilityState` through
   `hooks/visibility.ts`; TanStack Query's focus manager refetches when the tab returns).
-- **Orchestrator settings.** Agents (only enabled agents up to the current phase can be switched), sources (only available
+- **Orchestrator settings.** Agents (only agents that are built and enabled on the server can be switched), sources (only available
   ones), numeric limits validated with the contract ranges (`lib/agent-settings.ts`), the AI explanations
   switch, and the Usage and cost panel. The UI never asks for or shows API keys; they are server
   environment variables (`GEMINI_API_KEY`).
@@ -69,11 +79,11 @@ Contract gaps handled defensively: the workflow list `status` filter is sent as 
 link to their workflow only when the server includes a `workflow_id`; component weights and scores are
 shown as percentages whether the server sends fractions or 0–100 (`componentScale` in `lib/match.ts`).
 
-## Phase 4 screens (Resume Studio: tailoring, comparison, quality, export)
+## Resume Studio screens (tailoring, comparison, quality, export)
 
 | Route                            | Component                                     | Endpoints                                                                                                                                                                                                                                        |
 | -------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/resumes?tab=uploads` (default) | `components/resumes/uploads-tab.tsx`          | Phase 1 resume endpoints; `GET resumes/versions/{id}/` also resolves `?version=<id>` to its resume                                                                                                                                               |
+| `/resumes?tab=uploads` (default) | `components/resumes/uploads-tab.tsx`          | Resume upload endpoints; `GET resumes/versions/{id}/` also resolves `?version=<id>` to its resume                                                                                                                                               |
 | `/resumes?tab=master`            | `components/resumes/master-resume-tab.tsx`    | `GET resumes/document/` (422 `no_verified_facts` = empty state), `GET resumes/document/export/?format=pdf\|docx`                                                                                                                                 |
 | `/resumes?tab=tailored`          | `components/resumes/tailored-tab.tsx`         | `GET resumes/generations/?status=&accepted=&page=`                                                                                                                                                                                               |
 | `/resumes/tailor/[id]`           | `components/resumes/generation-view.tsx`      | `GET resumes/generations/{id}/` (polled), `POST resumes/tailor/` (regenerate, `force: true`), `POST .../changes/{change_id}/revert/` and `/restore/`, `POST .../accept/`, `GET .../export/?format=pdf\|docx`, `DELETE resumes/generations/{id}/` |
@@ -121,10 +131,10 @@ shown as percentages whether the server sends fractions or 0–100 (`componentSc
   request (202 new or 200 existing) navigates to the generation.
 - **Workflow report.** "Prepared resumes" lists `report.documents` (job, decision, quality, pages, changes,
   gap chips with the same notice, link to the generation); `report-text.ts` includes the section. Reports
-  stored before Phase 4 have no `documents` and show no section. The stage stepper and task graph render
+  stored before tailoring was added have no `documents` and show no section. The stage stepper and task graph render
   the server's stage list, so `customizing_resumes` needs no special handling; `WORKFLOW_STAGE_KEYS` lists
   it for fixtures.
-- **Agents.** `CURRENT_PHASE` is 4, so `resume_tailoring` (phase 4) can be switched in settings when the
+- **Agents.** `resume_tailoring` can be switched in settings when the
   server reports it enabled.
 
 ### Comparison and highlights
@@ -173,7 +183,7 @@ saved through a temporary object URL and an `<a download>` click, and the URL is
 slug of the job or name (`exportFileName`). Export is disabled until the generation has a finished
 document; a blocked (quality-failed) generation can still be exported for review.
 
-### Cache invalidation (Phase 4)
+### Cache invalidation (tailoring)
 
 Keys live under `["resumes", ...]`: `masterDocument`, `generationList(query)` and `generation(id)`.
 Tailoring stores the returned detail and invalidates every generation list (including the job's
@@ -198,7 +208,7 @@ boundary. Errors always become an `ApiError` with `status`, `code`, `message`, a
 (`payload.title` style keys for nested serializers). A failed `fetch` becomes `ApiError` with status 0
 and code `network_error`.
 
-File downloads (resume files, data exports, Phase 4 PDF/DOCX exports) go through `fetch` because they need the bearer token,
+File downloads (resume files, data exports, tailored PDF/DOCX exports) go through `fetch` because they need the bearer token,
 then are saved with an object URL (`lib/browser.ts`).
 
 ## Auth flow
@@ -237,10 +247,10 @@ Polling:
 - Search runs poll every 2 s until `completed`, `completed_with_errors`, or `failed`; then the job list
   and dashboard are refreshed once.
 - Data exports poll every 3 s while one is pending.
-- Resume generations (Phase 4) poll every 1.5 s while `pending` or `running` and stop at `completed`,
+- Resume generations poll every 1.5 s while `pending` or `running` and stop at `completed`,
   `failed`, or `blocked`.
 
-Live workflow updates (Phase 3) are described in the next section.
+Live workflow updates are described in the next section.
 
 Discover Jobs keeps every filter in the URL (`lib/job-filters.ts` parses, serializes, and builds the
 API query with `page_size=25`). The list uses `placeholderData: keepPreviousData` so the current page
@@ -250,7 +260,7 @@ immediately; any change other than the page resets to page 1.
 Display rules that protect accuracy live in `lib/format.ts`: the salary is shown only when the source
 published one, posting date and discovery date are labelled separately ("Posted 3 days ago" versus
 "Posting date unknown · found 2 days ago"), and pipeline metrics that are not tracked yet show
-"Not tracked yet · Phase N". Job descriptions render as React text with `white-space: pre-wrap`, never
+"Not tracked yet". Job descriptions render as React text with `white-space: pre-wrap`, never
 as HTML. External URLs from job sources are rendered as links only when they are absolute http(s) URLs
 (`lib/urls.ts`) and always open with `rel="noopener noreferrer"`.
 
@@ -291,7 +301,7 @@ timers go through an injected `Scheduler`, which is how the tests drive them.
 so duplicates after a reconnect, a replay from sequence 0, or out-of-order delivery cannot change the
 result. `task.status` patches the task (status, attempt, summary, error, timing, LLM usage, output
 preview, or a full `task` object); stage status is taken from the payload when present and otherwise
-derived from the stage's tasks (stages without tasks, such as `later_phases`, keep the server value);
+derived from the stage's tasks (stages without tasks, such as `later_steps`, keep the server value);
 progress keeps the server's unit (tasks or stages). Unknown fields and malformed payloads are ignored.
 
 **Hook (`useWorkflowLive` in `hooks/agent.ts`).** It fetches the detail, starts `followWorkflowEvents`
@@ -352,7 +362,7 @@ serialization, onboarding step logic, fact grouping, labels and typed payload fo
 freshness formatting, validation rules that mirror the backend, consent state, upload pre-checks,
 search profile validation, URL safety, navigation (`safeNextPath`), and the theme init script.
 
-Phase 3 adds: the SSE parser (chunk boundaries down to single characters, CRLF and CR, CRLF split across
+Agent tests add: the SSE parser (chunk boundaries down to single characters, CRLF and CR, CRLF split across
 chunks, multi-line data, comments, ids, retry, BOM, UTF-8 split across chunks), reconnect with
 `Last-Event-ID` and backoff, stop on terminal, abort, buffered-stream detection, the stream request
 through the API client (401 → refresh → retry with the new token), polling with a fake scheduler
@@ -363,7 +373,7 @@ agent endpoint request shapes (trailing slashes, `events/?after=`, chat body, se
 `ordering=-match_score` and `min_score`). Shared fixtures are in `tests/unit/agent-fixtures.ts` and
 `tests/unit/fake-timers.ts`.
 
-Phase 4 adds: the tailoring endpoint request shapes (trailing slashes, `format=` on both exports with the
+Tailoring tests add: the tailoring endpoint request shapes (trailing slashes, `format=` on both exports with the
 file `Accept` type, the `job_id`/`status`/`accepted`/`page` list filters, the tailor body with only the
 given options, revert/restore/accept/delete paths, and the 403/409/422 error codes), polling stop rules,
 progress steps, accept and export rules, regenerate input, page-limit parsing, Studio URL helpers, the

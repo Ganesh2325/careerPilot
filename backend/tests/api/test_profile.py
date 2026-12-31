@@ -148,8 +148,39 @@ def test_facts_filters_validate_values(client: APIClient) -> None:
     assert client.get("/api/v1/profile/facts/", {"status": "bogus"}).status_code == 400
 
 
-def test_onboarding_progress(client: APIClient) -> None:
-    assert client.patch("/api/v1/profile/onboarding/", {"step": 4}, format="json").json()["onboarding_step"] == 4
+def test_onboarding_completes_once_required_details_exist(client: APIClient) -> None:
+    client.patch(
+        "/api/v1/profile/",
+        {"headline": "Backend developer", "location": "Pune", "phone": "+91 90000 00000"},
+        format="json",
+    )
+    upload(client)
+    ids = [f["id"] for f in facts(client, status="unverified")]
+    client.post("/api/v1/profile/facts/review/", {"verify": ids}, format="json")
+    client.post(
+        "/api/v1/profile/search-profiles/",
+        {
+            "name": "Backend",
+            "target_titles": ["Backend Developer"],
+            "locations": ["India"],
+            "work_modes": ["remote"],
+            "employment_types": ["full_time"],
+            "experience_levels": ["fresher"],
+            "required_skills": ["Java"],
+            "industries": ["Software"],
+        },
+        format="json",
+    )
+    missing = client.get("/api/v1/profile/onboarding/").json()["missing"]
+    assert all(items == [] for items in missing.values()), missing
     done = client.patch("/api/v1/profile/onboarding/", {"completed": True}, format="json").json()
     assert (done["onboarding_step"], done["onboarding_completed"]) == (9, True)
+
+
+def test_onboarding_progress(client: APIClient) -> None:
+    assert client.patch("/api/v1/profile/onboarding/", {"step": 4}, format="json").json()["onboarding_step"] == 4
+    refused = client.patch("/api/v1/profile/onboarding/", {"completed": True}, format="json")
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "onboarding_incomplete"
+    assert {"basics", "resume", "review", "preferences", "companies"} <= set(refused.json()["error"]["details"])
     assert client.patch("/api/v1/profile/onboarding/", {"step": 12}, format="json").status_code == 400

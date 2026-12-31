@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { useCancelWorkflow, useWorkflowLive } from "@/hooks/agent";
-import { costSummary, laterPhase } from "@/lib/agent-format";
+import { costSummary } from "@/lib/agent-format";
 import { progressPercent, isWorkflowTerminal } from "@/lib/workflow-state";
 
 import { ErrorState, MutationError } from "../common/query-state";
@@ -101,7 +101,7 @@ export function LiveWorkflowCard({ workflowId }: { workflowId: string }) {
 
       <div className="grid gap-4 md:grid-cols-2">
         <IntentSummary intent={data.intent} source={data.intent_source} />
-        <StageStepper stages={data.stages} laterPhase={laterPhase(data.report?.skipped_outcomes)} />
+        <StageStepper stages={data.stages} />
       </div>
 
       {data.report ? (

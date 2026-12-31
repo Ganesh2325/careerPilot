@@ -34,8 +34,8 @@ PERMISSIONS: dict[str, str] = {
     "documents.write_draft": "Create or reuse a draft tailored resume from verified facts (never submitted or sent)",
     "documents.read": "Read the user's draft documents and re-run their quality gates",
 }
-# Everything a search workflow may do (Phase 3 plus Phase 4 drafts). No scope adds submit, send, or approve.
-PHASE3_SCOPE = frozenset(PERMISSIONS)
+# Everything a search workflow may do (searching plus drafts). No scope adds submit, send, or approve.
+WORKFLOW_SCOPE = frozenset(PERMISSIONS)
 
 
 @dataclass(frozen=True)
@@ -239,7 +239,7 @@ def search_source(
     freshness_days: int | None,
     max_jobs: int | None,
 ) -> dict[str, Any]:
-    """Search one permitted source and store the results (Phase 2 service)."""
+    """Search one permitted source and store the results (service)."""
     from apps.jobs import services
 
     found = services.search_single_source(
@@ -353,7 +353,7 @@ def write_match(
     return str(match.pk)
 
 
-# Documents (Phase 4) ---------------------------------------------------------------------------
+# Documents ---------------------------------------------------------------------------
 
 
 @tool("documents.write_draft", requires={"documents.write_draft", "profile.read_verified", "jobs.read"})

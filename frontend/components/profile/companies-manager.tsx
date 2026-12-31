@@ -132,7 +132,7 @@ export function CompaniesManager() {
         <Field label="Company name" error={errors.name} required>
           {(c) => <Input {...c} value={name} maxLength={150} onChange={(e) => setName(e.target.value)} />}
         </Field>
-        <Field label="Reason" error={errors.reason} optionalLabel>
+        <Field label="Reason" error={errors.reason}>
           {(c) => <Input {...c} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />}
         </Field>
         <div className="grid gap-1.5 sm:pt-6">

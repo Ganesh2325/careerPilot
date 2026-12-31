@@ -1,7 +1,7 @@
 """Data types produced by deterministic resume extraction.
 
 Everything here is a candidate claim, not a verified fact. The profile review step
-(Phase 1 API) turns confirmed items into VerifiedProfessionalFact rows.
+(the profile API) turns confirmed items into VerifiedProfessionalFact rows.
 """
 
 from __future__ import annotations

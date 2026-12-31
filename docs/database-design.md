@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Phase 1, Phase 2 (job discovery), Phase 3 (agents and matching), and Phase 4 (resume tailoring) schema. Later phases add application, company, outreach, interview, and integration tables (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
+Status: schema for accounts and profiles, job discovery, agents and matching, and resume tailoring. Application, company, outreach, interview, and integration tables are not built yet (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
 
 ## Conventions
 
@@ -48,7 +48,7 @@ erDiagram
 | `audit_auditlog` | Append-only events; `actor` is nulled on account deletion, `actor_ref` keeps the bare UUID | Index `(actor, -created_at)`; model refuses update and delete |
 | `token_blacklist_*` | simplejwt outstanding and blacklisted refresh tokens | |
 
-## Phase 2: job discovery
+## Job discovery
 
 ### Ownership trade-off
 
@@ -89,7 +89,7 @@ erDiagram
 2. **Probable (never merged automatically):** same normalized company (legal suffixes removed) and normalized title (abbreviations expanded, "(Remote)" removed), and either the same normalized location with description similarity ≥ 0.8 or similarity ≥ 0.9 (Jaccard over word 3-grams). A `pending` record is written; the user resolves it.
 3. Repost: an exact match whose source states a later posting date sets `last_reposted_at`; `posted_at` keeps the first date.
 
-## Phase 3: agents and matching
+## Agents and matching
 
 Every table below is owned per user (`owner_id`, cascade on account deletion) and read through `for_user`. Workflow state lives in these rows, not in Celery: a restarted worker or a redelivered message finds the same state.
 
@@ -118,7 +118,7 @@ erDiagram
 
 | Table | Purpose | Key constraints and indexes |
 |---|---|---|
-| `agents_agentsettings` | Per-user agent controls: `enabled_agents`, `enabled_sources` (empty = all), `max_jobs_per_run`, `min_match_score`, `max_shortlist`, `llm_explanations_enabled`, `daily_token_budget`, `concurrency`, `max_tailored_resumes` (Phase 4, default 3, 0-10) | One per user. Migration `agents.0002` adds `resume_tailoring` to existing `enabled_agents` lists |
+| `agents_agentsettings` | Per-user agent controls: `enabled_agents`, `enabled_sources` (empty = all), `max_jobs_per_run`, `min_match_score`, `max_shortlist`, `llm_explanations_enabled`, `daily_token_budget`, `concurrency`, `max_tailored_resumes` (default 3, 0-10) | One per user. Migration `agents.0002` adds `resume_tailoring` to existing `enabled_agents` lists |
 | `agents_agentconversation` | Chat thread: `title`, `last_message_at` | Ordered by `last_message_at` |
 | `agents_agentmessage` | One chat message: `role` (`user`, `assistant`, `system`), plain-text `content` (≤ 8,000), optional `workflow` | FK conversation cascade; workflow `SET NULL` |
 | `agents_agentworkflow` | One request: `user_message`, `title`, `status`, `intent` (validated SearchIntent JSON), `intent_source`, `plan` (planned tasks), `report`, `settings_snapshot` (settings, provider, permission scope, sources at start), `profile_version`, `error`, `cancel_requested`, start and end times, `correlation_id`, `event_sequence` (last event number) | Index `(owner, status)` |
@@ -130,7 +130,7 @@ erDiagram
 
 Task outputs hold the user's verified-fact snapshot and job data needed by later steps. They are owned rows like any other: included in the data export and deleted with the account.
 
-## Phase 4: resume tailoring
+## Resume tailoring
 
 ### Entity relationships
 

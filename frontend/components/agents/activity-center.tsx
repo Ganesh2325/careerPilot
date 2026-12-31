@@ -10,7 +10,6 @@ import {
   AGENT_STATUS_LABELS,
   agentStatusTone,
   costSummary,
-  CURRENT_PHASE,
   formatDuration,
   formatRate,
   WORKFLOW_STATUS_LABELS,
@@ -55,7 +54,8 @@ function joinAgents(
     if (row) row.activity = a;
     else rows.set(a.name, { name: a.name, definition: null, activity: a });
   }
-  return [...rows.values()].sort((a, b) => (a.definition?.phase ?? 0) - (b.definition?.phase ?? 0));
+  // Built agents first; ones still being built go last.
+  return [...rows.values()].sort((a, b) => Number(isSoon(a)) - Number(isSoon(b)));
 }
 
 function WorkflowLink({ task }: { task: ActivityTask }) {
@@ -70,10 +70,14 @@ function WorkflowLink({ task }: { task: ActivityTask }) {
   );
 }
 
+function isSoon(row: AgentRow): boolean {
+  return row.definition?.available === false;
+}
+
 function AgentCard({ row }: { row: AgentRow }) {
   const d = row.definition;
   const a = row.activity;
-  const later = d ? d.phase > CURRENT_PHASE : false;
+  const later = isSoon(row);
   const disabled = later || (d ? !d.enabled : false);
   const title = d?.title ?? a?.title ?? row.name;
   const kind = d?.kind ?? a?.kind;
@@ -94,7 +98,7 @@ function AgentCard({ row }: { row: AgentRow }) {
         <div className="flex flex-wrap gap-1.5">
           {kind ? <AgentKindBadge kind={kind} /> : null}
           {later && d ? (
-            <Badge tone="primary">Phase {d.phase}</Badge>
+            <Badge tone="primary">Coming soon</Badge>
           ) : d && !d.enabled ? (
             <Badge>Disabled</Badge>
           ) : a ? (

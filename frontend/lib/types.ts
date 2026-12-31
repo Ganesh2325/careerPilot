@@ -349,7 +349,7 @@ export interface ResumeDetail extends Resume {
   versions: ResumeVersionSummary[];
 }
 
-// ----------------------------------------------------------------------------- resume tailoring (Phase 4)
+// ----------------------------------------------------------------------------- resume tailoring
 // Contract: /api/v1/resumes/document/, tailor/, generations/*.
 
 export const PAGE_SIZES = ["A4", "LETTER"] as const;
@@ -590,7 +590,6 @@ export type ExportFormat = "pdf" | "docx";
 export interface PipelineMetric {
   value: number | null;
   tracked: boolean;
-  available_in_phase: number;
 }
 
 export interface DashboardSummary {
@@ -601,7 +600,7 @@ export interface DashboardSummary {
     experience_level: ExperienceLevel | null;
     profile_version: number;
   };
-  /** `tailored`: accepted tailored resume versions (Phase 4). */
+  /** `tailored`: accepted tailored resume versions. */
   resumes: { count: number; latest_extraction_status: ExtractionStatus | null; tailored: number };
   facts: Record<FactStatus, number>;
   search_profiles: number;
@@ -610,7 +609,7 @@ export interface DashboardSummary {
   recent_activity: Array<{ action: string; label: string; created_at: IsoDateTime }>;
 }
 
-// ----------------------------------------------------------------------------- jobs (Phase 2)
+// ----------------------------------------------------------------------------- jobs
 
 export type JobWorkMode = "remote" | "hybrid" | "onsite" | "unknown";
 export const JOB_STATUSES = ["active", "stale", "closed", "unknown"] as const;
@@ -650,7 +649,7 @@ export interface Job {
   user_state: JobUserState;
   excluded_company: boolean;
   has_probable_duplicates: boolean;
-  /** Latest match evaluation (Phase 3), or null when the job has not been evaluated. */
+  /** Latest match evaluation, or null when the job has not been evaluated. */
   match: JobMatchSummary | null;
   created_at: IsoDateTime;
 }
@@ -703,6 +702,7 @@ export interface JobSource {
   terms_reviewed_at: IsoDateTime | null;
   rate_limit_per_minute: number | null;
   requires_board_token: boolean;
+  setup_hint: string | null;
   available: boolean;
   is_mock: boolean;
 }
@@ -752,7 +752,7 @@ export interface SearchRun {
   created_at: IsoDateTime;
 }
 
-// ----------------------------------------------------------------------------- agents (Phase 3)
+// ----------------------------------------------------------------------------- agents
 // Contract: /api/v1/agent/* and /api/v1/jobs/{id}/match/.
 
 export const MATCH_CATEGORIES = ["strong", "good", "partial", "poor", "eligibility_unclear"] as const;
@@ -816,7 +816,7 @@ export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number];
 export const STAGE_STATUSES = ["pending", "running", "completed", "failed", "skipped"] as const;
 export type StageStatus = (typeof STAGE_STATUSES)[number];
 
-/** Stage keys in display order. `later_phases` stands for work of later phases and is skipped. */
+/** Stage keys in display order. `later_steps` stands for steps that are not built yet and is skipped. */
 export const WORKFLOW_STAGE_KEYS = [
   "understanding_request",
   "loading_profile",
@@ -826,7 +826,7 @@ export const WORKFLOW_STAGE_KEYS = [
   "customizing_resumes",
   "quality_checks",
   "compiling_report",
-  "later_phases",
+  "later_steps",
 ] as const;
 export type WorkflowStageKey = (typeof WORKFLOW_STAGE_KEYS)[number];
 
@@ -962,7 +962,7 @@ export interface ReportSource {
   error_message: string | null;
 }
 
-/** A resume the workflow prepared for a shortlisted job (Phase 4). */
+/** A resume the workflow prepared for a shortlisted job. */
 export interface ReportDocument {
   job_id: Uuid;
   title: string;
@@ -1014,9 +1014,9 @@ export interface WorkflowReport {
   qa: { passed: boolean; checks: Array<{ name: string; passed: boolean; detail: string }> };
   recommendations: string[];
   limitations: string[];
-  skipped_outcomes: Array<{ outcome: string; available_in_phase: number }>;
+  skipped_outcomes: Array<{ outcome: string }>;
   next_steps: Array<{ title: string; href: string }>;
-  /** Prepared resumes (Phase 4). Absent in reports stored before Phase 4. */
+  /** Prepared resumes. Absent in older reports. */
   documents?: ReportDocument[];
   cost: TokenCost;
   generated_at: IsoDateTime;
@@ -1122,7 +1122,8 @@ export interface AgentDefinition {
   timeout_s: number;
   max_attempts: number;
   enabled: boolean;
-  phase: number;
+  /** False for agents that are not built yet. */
+  available: boolean;
 }
 
 export interface AgentSettings {
@@ -1131,7 +1132,7 @@ export interface AgentSettings {
   max_jobs_per_run: number;
   min_match_score: number;
   max_shortlist: number;
-  /** 0-10; 0 turns resume tailoring off (Phase 4). */
+  /** 0-10; 0 turns resume tailoring off. */
   max_tailored_resumes: number;
   llm_explanations_enabled: boolean;
   daily_token_budget: number;

@@ -13,6 +13,7 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]  # speed on
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 CELERY_TASK_ALWAYS_EAGER = True
+BACKGROUND_THREAD = False
 CELERY_BROKER_URL = "memory://"
 MEDIA_ROOT = BASE_DIR / "var" / "test-media"
 STORAGES = {
@@ -37,6 +38,9 @@ REST_FRAMEWORK = {
     },
 }
 JOB_SOURCES_ENABLE_MOCK = True
+JOB_SOURCES_ENABLE_FEEDS = False  # no test touches the network
+ADZUNA_APP_ID = ""
+ADZUNA_APP_KEY = ""
 # No test ever calls a real LLM: the mock provider, or fakes installed by the tests.
 LLM_PROVIDER = "mock"
 GEMINI_API_KEY = ""

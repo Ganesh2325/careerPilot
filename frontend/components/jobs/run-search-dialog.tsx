@@ -163,12 +163,12 @@ export function RunSearchDialog({
               <Field label="Keywords" required hint="Press Enter to add each one.">
                 {(c) => <TagInput control={c} value={keywords} onChange={setKeywords} maxItems={20} />}
               </Field>
-              <Field label="Locations" optionalLabel hint="Press Enter to add each one.">
+              <Field label="Locations" hint="Press Enter to add each one.">
                 {(c) => <TagInput control={c} value={locations} onChange={setLocations} maxItems={20} />}
               </Field>
             </div>
           )}
-          <Field label="Posted within" optionalLabel>
+          <Field label="Posted within">
             {(c) => (
               <Select
                 {...c}

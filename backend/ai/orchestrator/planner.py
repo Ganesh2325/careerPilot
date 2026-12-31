@@ -22,15 +22,15 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("customizing_resumes", "Customizing resumes"),
     ("quality_checks", "Running quality checks"),
     ("compiling_report", "Compiling results"),
-    ("later_phases", "Applications, outreach, interviews"),
+    ("later_steps", "Applications, outreach, interviews"),
 )
 
-# Outcomes a request can ask for that later phases deliver, with the agent and phase that will do it.
-LATER_OUTCOMES: dict[str, tuple[str, int, str]] = {
-    "prepare_applications": ("application_preparation", 5, "Prepare applications for your approval"),
-    "find_contacts": ("recruiter_outreach", 7, "Find recruiters and hiring managers"),
-    "draft_outreach": ("recruiter_outreach", 7, "Draft personalized outreach messages"),
-    "interview_prep": ("interview_preparation", 7, "Prepare for interviews"),
+# Outcomes a request can ask for that are not built yet, with the agent that will do each one.
+LATER_OUTCOMES: dict[str, tuple[str, str]] = {
+    "prepare_applications": ("application_preparation", "Prepare applications for your approval"),
+    "find_contacts": ("recruiter_outreach", "Find recruiters and hiring managers"),
+    "draft_outreach": ("recruiter_outreach", "Draft personalized outreach messages"),
+    "interview_prep": ("interview_preparation", "Prepare for interviews"),
 }
 MATCH_BATCH_SIZE = 10
 
@@ -145,17 +145,17 @@ def build_plan(intent: SearchIntent, settings: PlanSettings) -> list[PlannedTask
             depends_on=("qa_review",),
         ),
     ]
-    for outcome, (agent, phase, title) in LATER_OUTCOMES.items():
+    for outcome, (agent, title) in LATER_OUTCOMES.items():
         if outcome in intent.outcomes:
             tasks.append(
                 PlannedTask(
                     key=f"outcome:{outcome}",
                     agent_name=agent,
                     title=title,
-                    stage="later_phases",
+                    stage="later_steps",
                     status="skipped",
-                    summary=f"Available in Phase {phase}",
-                    input={"outcome": outcome, "available_in_phase": phase},
+                    summary="Coming soon",
+                    input={"outcome": outcome},
                 )
             )
     return tasks

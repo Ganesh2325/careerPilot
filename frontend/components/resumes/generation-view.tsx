@@ -129,7 +129,7 @@ function InProgress({ generation }: { generation: ResumeGeneration }) {
       </CardHeader>
       <CardContent className="grid gap-4">
         <Progress value={null} label="Tailoring progress" />
-        <StageStepper stages={generationProgressSteps(generation.status)} laterPhase={5} />
+        <StageStepper stages={generationProgressSteps(generation.status)} />
       </CardContent>
     </Card>
   );

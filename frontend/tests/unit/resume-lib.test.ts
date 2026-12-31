@@ -442,7 +442,7 @@ describe("quality gates", () => {
   });
 });
 
-describe("Phase 4 report and settings", () => {
+describe("tailoring report and settings", () => {
   it("includes prepared resumes in the report text", () => {
     const text = reportToText(
       report({

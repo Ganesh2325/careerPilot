@@ -98,7 +98,7 @@ REPORT_NARRATIVE_SCHEMA: dict[str, Any] = {
     "required": ["headline", "overview", "recommendations"],
 }
 
-# Phase 4: rephrased resume bullets. Only bullet ids and new text; code validates every rewrite.
+# Rephrased resume bullets. Only bullet ids and new text; code validates every rewrite.
 RESUME_REWRITES_SCHEMA: dict[str, Any] = {
     "title": "ResumeRewrites",
     "type": "object",

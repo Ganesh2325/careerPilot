@@ -1,32 +1,32 @@
 import { Section } from "./sections";
 
-// Agent catalog from docs/AGENT_ARCHITECTURE.md §5, grouped by what they do.
-const GROUPS: Array<{ title: string; agents: Array<{ name: string; phase: number }> }> = [
+// Agent catalog from docs/AGENT_ARCHITECTURE.md, grouped by what they do.
+const GROUPS: Array<{ title: string; agents: Array<{ name: string; soon?: boolean }> }> = [
   {
     title: "Understand you",
     agents: [
-      { name: "Resume Intelligence", phase: 1 },
-      { name: "Career Preference", phase: 1 },
-      { name: "Interview Preparation", phase: 7 },
+      { name: "Resume Intelligence" },
+      { name: "Career Preference" },
+      { name: "Interview Preparation", soon: true },
     ],
   },
   {
     title: "Find the right jobs",
     agents: [
-      { name: "Job Discovery", phase: 2 },
-      { name: "Job Deduplication", phase: 2 },
-      { name: "Job Matching", phase: 3 },
-      { name: "Company Intelligence", phase: 7 },
+      { name: "Job Discovery" },
+      { name: "Job Deduplication" },
+      { name: "Job Matching" },
+      { name: "Company Intelligence", soon: true },
     ],
   },
   {
     title: "Prepare applications",
     agents: [
-      { name: "Resume Tailoring", phase: 4 },
-      { name: "Cover Letter", phase: 5 },
-      { name: "Application Preparation", phase: 5 },
-      { name: "Recruiter Outreach", phase: 7 },
-      { name: "Application Tracking", phase: 5 },
+      { name: "Resume Tailoring" },
+      { name: "Cover Letter", soon: true },
+      { name: "Application Preparation", soon: true },
+      { name: "Recruiter Outreach", soon: true },
+      { name: "Application Tracking", soon: true },
     ],
   },
 ];
@@ -92,9 +92,9 @@ export function ArchitectureDiagram() {
                     className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm"
                   >
                     <span>{agent.name}</span>
-                    <span className="rounded-full bg-muted px-2 text-xs text-muted-foreground">
-                      Phase {agent.phase}
-                    </span>
+                    {agent.soon ? (
+                      <span className="rounded-full bg-muted px-2 text-xs text-muted-foreground">Soon</span>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -106,7 +106,7 @@ export function ArchitectureDiagram() {
         <Connector />
         <Node title="Your approval" subtitle="Nothing is sent or submitted until you say yes" />
         <figcaption id="architecture-caption" className="mt-6 text-center text-sm text-muted-foreground">
-          The agents and the phase in which each one becomes available.
+          The agents behind CareerPilot. Ones marked Soon are still being built.
         </figcaption>
       </figure>
     </Section>

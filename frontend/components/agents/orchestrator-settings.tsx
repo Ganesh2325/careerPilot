@@ -16,7 +16,6 @@ import {
   type AgentSettingsForm,
   type NumericSettingKey,
 } from "@/lib/agent-settings";
-import { CURRENT_PHASE } from "@/lib/agent-format";
 import { isApiError } from "@/lib/api/errors";
 import type { AgentDefinition, AgentSettings, JobSource } from "@/lib/types";
 import type { FieldErrors } from "@/lib/validation";
@@ -55,7 +54,7 @@ const NUMERIC_ORDER: NumericSettingKey[] = [
 ];
 
 function agentNote(agent: AgentDefinition): string | undefined {
-  if (agent.phase > CURRENT_PHASE) return `Available in Phase ${agent.phase}.`;
+  if (!agent.available) return "Coming soon.";
   if (!agent.enabled) return "Not available on this server.";
   return agent.description || undefined;
 }
@@ -107,7 +106,7 @@ function SettingsForm({
     <form noValidate onSubmit={onSubmit} className="grid gap-6">
       <Fieldset
         legend="Agents"
-        hint="Turn off an agent to skip its step. Later-phase agents are listed for reference."
+        hint="Turn off an agent to skip its step. Agents marked Soon are still being built."
         error={errorFor("enabled_agents")}
       >
         <div className="grid gap-3 sm:grid-cols-2">
@@ -119,7 +118,7 @@ function SettingsForm({
                 label={
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {agent.title}
-                    {agent.phase > CURRENT_PHASE ? <Badge tone="primary">Phase {agent.phase}</Badge> : null}
+                    {!agent.available ? <Badge tone="primary">Soon</Badge> : null}
                   </span>
                 }
                 description={agentNote(agent)}

@@ -1,4 +1,4 @@
-// Sidebar items and the screens that arrive in later phases.
+// Sidebar items and the screens that are not built yet.
 export type NavIcon =
   | "dashboard"
   | "assistant"
@@ -17,20 +17,20 @@ export interface NavItem {
   label: string;
   href: string;
   icon: NavIcon;
-  /** Set when the screen is not built yet; the route shows the "coming in Phase N" page. */
-  phase?: number;
+  /** Set when the screen is not built yet; the route shows the "coming soon" page. */
+  soon?: boolean;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
   { label: "AI Job Assistant", href: "/assistant", icon: "assistant" },
   { label: "Discover Jobs", href: "/jobs", icon: "jobs" },
-  { label: "My Applications", href: "/applications", icon: "applications", phase: 5 },
+  { label: "My Applications", href: "/applications", icon: "applications", soon: true },
   { label: "Resume Studio", href: "/resumes", icon: "resume" },
   { label: "Career Profile", href: "/profile", icon: "profile" },
-  { label: "Company Intelligence", href: "/companies", icon: "companies", phase: 7 },
-  { label: "Recruiter Outreach", href: "/outreach", icon: "outreach", phase: 7 },
-  { label: "Interview Preparation", href: "/interviews", icon: "interviews", phase: 7 },
+  { label: "Company Intelligence", href: "/companies", icon: "companies", soon: true },
+  { label: "Recruiter Outreach", href: "/outreach", icon: "outreach", soon: true },
+  { label: "Interview Preparation", href: "/interviews", icon: "interviews", soon: true },
   { label: "Agent Activity", href: "/agents", icon: "agents" },
   { label: "Integrations", href: "/integrations", icon: "integrations" },
   { label: "Settings", href: "/settings", icon: "settings" },
@@ -38,7 +38,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
 
 export interface UpcomingFeature {
   title: string;
-  phase: number;
   summary: string;
   bullets: string[];
 }
@@ -46,7 +45,6 @@ export interface UpcomingFeature {
 export const UPCOMING_FEATURES = {
   applications: {
     title: "My Applications",
-    phase: 5,
     summary: "A pipeline of the applications CareerPilot prepares for you, from draft to submitted.",
     bullets: [
       "Tailored resume and answers prepared for each shortlisted job.",
@@ -56,7 +54,6 @@ export const UPCOMING_FEATURES = {
   },
   companies: {
     title: "Company Intelligence",
-    phase: 7,
     summary: "Research summaries for companies you target, built from public sources with citations.",
     bullets: [
       "Company overview, teams, and recent public news with source links.",
@@ -65,7 +62,6 @@ export const UPCOMING_FEATURES = {
   },
   outreach: {
     title: "Recruiter Outreach",
-    phase: 7,
     summary: "Drafts of short, personal messages to recruiters and hiring managers.",
     bullets: [
       "Drafts based only on your verified facts and the job description.",
@@ -74,7 +70,6 @@ export const UPCOMING_FEATURES = {
   },
   interviews: {
     title: "Interview Preparation",
-    phase: 7,
     summary: "Practice questions and talking points for each interview, tied to the job and your experience.",
     bullets: [
       "Likely questions for the role, with answers drawn from your verified experience.",
@@ -88,6 +83,12 @@ export type UpcomingFeatureKey = keyof typeof UPCOMING_FEATURES;
 export function isNavItemActive(item: NavItem, pathname: string): boolean {
   if (item.href === "/dashboard") return pathname === "/dashboard";
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+/** Settings stay reachable so an account can be managed or deleted before onboarding is done. */
+export function needsOnboarding(completed: boolean, pathname: string): boolean {
+  if (completed) return false;
+  return !["/onboarding", "/settings"].some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 /**

@@ -1,11 +1,11 @@
 # CareerPilot web frontend
 
-Next.js 16 (App Router) + React 19 + TanStack Query 5 + Tailwind CSS 4. It covers the Phase 1 screens
-(auth, onboarding, dashboard, Resume Studio, Career Profile, settings), the Phase 2 job discovery
-screens (Discover Jobs, job detail, integrations), the Phase 3 multi-agent screens (AI Job Assistant,
-workflow detail and report, Agent Activity, orchestrator settings, match scores and match reports), and
-the Phase 4 Resume Studio (master resume preview, tailored resumes, side-by-side comparison with change
-highlights, keyword coverage, quality gates, and PDF/DOCX export).
+Next.js 16 (App Router) + React 19 + TanStack Query 5 + Tailwind CSS 4. It covers the
+account screens (auth, onboarding, dashboard, Resume Studio, Career Profile, settings), job discovery
+(Discover Jobs, job detail, integrations), the multi-agent screens (AI Job Assistant, workflow detail and
+report, Agent Activity, orchestrator settings, match scores and match reports), and resume tailoring
+(master resume preview, tailored resumes, side-by-side comparison with change highlights, keyword coverage,
+quality gates, and PDF/DOCX export).
 
 ## Setup
 

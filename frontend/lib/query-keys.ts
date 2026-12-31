@@ -9,6 +9,7 @@ export const queryKeys = {
   auditLog: (page: number) => ["account", "audit-log", page] as const,
   profile: ["profile"] as const,
   facts: ["profile", "facts"] as const,
+  onboardingStatus: ["onboarding-status"] as const,
   profileVersions: ["profile", "versions"] as const,
   searchProfiles: ["profile", "search-profiles"] as const,
   companies: (kind?: CompanyKind) =>

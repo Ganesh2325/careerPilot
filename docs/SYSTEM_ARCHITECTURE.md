@@ -10,7 +10,7 @@ CareerPilot is a modular monolith with background workers. One Django codebase h
 flowchart LR
     subgraph Browser
         UI[Next.js app]
-        EXT[Browser extension<br/>Phase 6]
+        EXT[Browser extension<br/>not built yet]
     end
 
     subgraph API[Django API - ASGI]
@@ -66,7 +66,7 @@ flowchart LR
 | Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, Zustand (UI state only), Framer Motion (sparingly) | Requested stack. Server components for static pages, client components for the workspace. | Exact versions are pinned when the project is scaffolded. |
 | Testing | pytest + pytest-django, factory_boy; Vitest + Testing Library; Playwright for end-to-end | Fast unit tests for pure modules, database tests for isolation and state machine, browser tests for flows. | None. |
 | Lint and format | Ruff (lint and format), mypy for typed packages; ESLint and Prettier | Ruff replaces flake8, isort, and black in one tool. | None. |
-| Observability | Standard-library logging with a JSON formatter and redaction filter (`apps/core/logging.py`), OpenTelemetry traces (Phase 3), Sentry when DSN is set | No extra dependency; request IDs on every line. Correlation IDs will flow into tasks with the workflow engine. | OTel collector is optional locally. |
+| Observability | Standard-library logging with a JSON formatter and redaction filter (`apps/core/logging.py`), OpenTelemetry traces (not built yet), Sentry when DSN is set | No extra dependency; request IDs on every line. Correlation IDs will flow into tasks with the workflow engine. | OTel collector is optional locally. |
 | Malware scanning | ClamAV (clamd) container, optional | Scans uploads before parsing when enabled. | When disabled, uploads are marked `scan_skipped` and still go through type and size checks. |
 | Local environment | Docker Compose: postgres, redis, minio, backend, worker, beat, frontend, optional clamav | One command brings up the stack. | Requires Docker. |
 
@@ -84,8 +84,8 @@ careerPilot/
 │   │   ├── profiles/           # candidate profile, verified facts, versions
 │   │   ├── preferences/        # career-search profiles
 │   │   ├── resumes/            # upload, storage, extraction, versions
-│   │   ├── jobs/               # sources, listings, dedup, matching (Phase 2+)
-│   │   ├── applications/       # applications, approvals, state machine (Phase 5)
+│   │   ├── jobs/               # sources, listings, dedup, matching
+│   │   ├── applications/       # applications, approvals, state machine (not built yet)
 │   │   ├── companies/  outreach/  interviews/  integrations/  audit/
 │   ├── ai/                     # agent framework (no Django model imports)
 │   │   ├── orchestrator/  agents/  prompts/  tools/  schemas/
@@ -95,7 +95,7 @@ careerPilot/
 │   ├── workers/                # Celery task entry points
 │   └── tests/
 ├── frontend/                   # Next.js app
-├── browser-extension/          # Phase 6
+├── browser-extension/          # not built yet
 ├── infrastructure/             # Dockerfiles, scripts, monitoring config
 ├── docs/
 ├── docker-compose.yml
@@ -147,7 +147,7 @@ Within each app, views and serializers stay thin. Business rules live in `servic
 - Secrets for third-party integrations (OAuth refresh tokens) are encrypted at the application layer with keys from the environment (rotation through `MultiFernet`), in addition to disk encryption.
 - Every user-owned table has `owner_id`, `created_at`, `updated_at`. Tables where users expect undo (resumes, profiles, search profiles) use soft deletion with a scheduled hard purge.
 
-The full ER design will be written to `docs/database-design.md` with the Phase 1 migrations.
+The full ER design is in [database-design.md](database-design.md).
 
 ## 6. Configuration
 
@@ -167,4 +167,4 @@ All configuration comes from environment variables, read once in `config/setting
 | D4 | SSE instead of WebSockets | Django Channels | Traffic is one-way. Fewer moving parts. |
 | D5 | JWT with in-memory access token and HttpOnly refresh cookie | Session cookies through a Next.js proxy | Works for the browser extension too. Session cookies remain a valid alternative if the extension is dropped. |
 | D6 | Deterministic resume extraction first, LLM refinement second | LLM-only extraction | Provenance by line range, low cost, works with no LLM configured. |
-| D7 | pgvector deferred to Phase 3 | Add now | Not needed until semantic job matching exists. |
+| D7 | pgvector deferred | Add now | Not needed until semantic job matching exists (not built yet). |

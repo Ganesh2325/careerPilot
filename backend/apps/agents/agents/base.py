@@ -90,7 +90,6 @@ class Agent:
     permissions: ClassVar[frozenset[str]] = frozenset()
     timeout_s: ClassVar[int] = 60
     max_attempts: ClassVar[int] = 3
-    phase: ClassVar[int] = 3
     input_schema: ClassVar[dict[str, Any]] = {"type": "object"}
     output_schema: ClassVar[dict[str, Any]] = {"type": "object"}
 
@@ -127,5 +126,5 @@ def catalog_entry(agent: Agent | type[Agent], *, enabled: bool) -> dict[str, Any
         "timeout_s": agent.timeout_s,
         "max_attempts": agent.max_attempts,
         "enabled": enabled,
-        "phase": agent.phase,
+        "available": True,
     }

@@ -9,7 +9,7 @@ import pytest
 from apps.agents import tools
 from apps.agents.agents import AGENTS
 from apps.agents.errors import PermissionDenied
-from apps.agents.tools import PERMISSIONS, PHASE3_SCOPE, TOOLS, Tool, ToolBox, experience_months
+from apps.agents.tools import PERMISSIONS, TOOLS, WORKFLOW_SCOPE, Tool, ToolBox, experience_months
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def test_search_needs_both_permissions(spy: list[str]) -> None:
 
 
 def test_unknown_tool_is_denied(spy: list[str]) -> None:
-    box = ToolBox(user=object(), workflow=None, granted=PHASE3_SCOPE)
+    box = ToolBox(user=object(), workflow=None, granted=WORKFLOW_SCOPE)
     with pytest.raises(PermissionDenied) as info:
         box.call("applications.submit")
     assert info.value.code == "unknown_tool"
@@ -57,7 +57,7 @@ def test_no_side_effect_tools_exist() -> None:
 
 def test_agents_hold_least_privilege() -> None:
     for agent in AGENTS.values():
-        assert agent.permissions <= PHASE3_SCOPE, agent.name
+        assert agent.permissions <= WORKFLOW_SCOPE, agent.name
     assert AGENTS["job_discovery"].permissions == {"jobs.search_source", "jobs.write"}
     assert "matches.write" not in AGENTS["qa_review"].permissions
     assert "llm.generate" not in AGENTS["job_discovery"].permissions  # reads external content, no model access

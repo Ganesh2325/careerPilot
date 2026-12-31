@@ -19,7 +19,7 @@ def test_get_json_sends_descriptive_user_agent_and_pins_resolved_address() -> No
     assert request.headers["User-Agent"].startswith("CareerPilotBot/0.1 (+")
     assert request.addresses == ("93.184.216.34",)
     assert request.timeout == 15.0
-    assert request.max_bytes == 3 * 1024 * 1024
+    assert request.max_bytes == 15 * 1024 * 1024
 
 
 def test_redirect_to_private_address_is_refused_before_connecting() -> None:

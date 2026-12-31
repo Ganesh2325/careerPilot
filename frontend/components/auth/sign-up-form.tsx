@@ -170,7 +170,7 @@ export function SignUpForm() {
           <Checkbox
             checked={consents.ai_processing}
             onChange={(e) => toggle("ai_processing", e.target.checked)}
-            label="Send minimized profile data to AI providers (optional)"
+            label="Send minimized profile data to AI providers"
             description="Used by AI features such as matching and tailoring. You can change this later in Privacy settings."
           />
         </Fieldset>

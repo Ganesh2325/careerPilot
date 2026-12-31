@@ -511,15 +511,12 @@ export function ReportView({ workflow, report }: { workflow: WorkflowDetail; rep
       ) : null}
 
       {report.skipped_outcomes.length ? (
-        <Section
-          title="Not done in this phase"
-          description="You asked for these; they arrive in a later phase."
-        >
+        <Section title="Coming soon" description="You asked for these. They are not built yet.">
           <ul className="grid gap-2">
             {report.skipped_outcomes.map((o) => (
               <li key={o.outcome} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>{o.outcome}</span>
-                <Badge tone="primary">Available in Phase {o.available_in_phase}</Badge>
+                <Badge tone="primary">Coming soon</Badge>
               </li>
             ))}
           </ul>

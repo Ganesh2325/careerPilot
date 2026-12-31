@@ -151,8 +151,8 @@ export function reportToText(
   out.push(...section("Limitations", bullets(report.limitations)));
   out.push(
     ...section(
-      "Not done in this phase",
-      report.skipped_outcomes.map((o) => `- ${o.outcome} (available in Phase ${o.available_in_phase})`),
+      "Coming soon",
+      report.skipped_outcomes.map((o) => `- ${o.outcome}`),
     ),
   );
   out.push(

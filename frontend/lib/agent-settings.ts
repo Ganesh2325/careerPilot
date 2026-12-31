@@ -1,6 +1,5 @@
-// Orchestrator settings form <-> AgentSettings. Ranges mirror the Phase 3/4 contract; the server
+// Orchestrator settings form <-> AgentSettings. Ranges mirror the server contract; the server
 // stays the source of truth and its field errors are shown next to the same fields.
-import { CURRENT_PHASE } from "./agent-format.ts";
 import type { AgentDefinition, AgentSettings, JobSource } from "./types.ts";
 import type { FieldErrors } from "./validation.ts";
 
@@ -51,9 +50,9 @@ export function settingsToForm(settings: AgentSettings): AgentSettingsForm {
   };
 }
 
-/** Agents up to the current phase that the server reports as enabled-capable can be switched; others are display-only. */
-export function isAgentToggleable(agent: Pick<AgentDefinition, "phase" | "enabled">): boolean {
-  return agent.enabled && agent.phase <= CURRENT_PHASE;
+/** Built agents the server reports as enabled-capable can be switched; others are display-only. */
+export function isAgentToggleable(agent: Pick<AgentDefinition, "available" | "enabled">): boolean {
+  return agent.available && agent.enabled;
 }
 
 export function isSourceToggleable(source: Pick<JobSource, "available">): boolean {

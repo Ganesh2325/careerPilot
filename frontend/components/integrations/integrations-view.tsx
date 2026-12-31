@@ -42,7 +42,7 @@ export function IntegrationsView() {
       <Category
         title="Job discovery"
         description="Sources CareerPilot searches, with their permission status and terms."
-        badge={<Badge tone="success">Phase 2</Badge>}
+        badge={<Badge tone="success">Active</Badge>}
       >
         <section className="grid gap-3">
           <h3 className="text-sm font-semibold">Sources</h3>
@@ -61,19 +61,19 @@ export function IntegrationsView() {
       <Category
         title="AI providers"
         description="Match explanations and report summaries use the AI provider configured on the server, only with your AI-processing consent and with minimized data. Keys are set in the server environment, never here."
-        badge={<Badge tone="success">Phase 3</Badge>}
+        badge={<Badge tone="success">Active</Badge>}
       >
         <ProviderStatusPanel />
       </Category>
       <Category
         title="Email job alerts"
         description="Read job-alert emails from a connected inbox to discover more roles, with its own permission."
-        badge={<Badge tone="primary">Phase 6</Badge>}
+        badge={<Badge tone="primary">Coming soon</Badge>}
       />
       <Category
         title="Browser extension"
         description="Save jobs from any site and fill application forms you have approved."
-        badge={<Badge tone="primary">Phase 6</Badge>}
+        badge={<Badge tone="primary">Coming soon</Badge>}
       />
     </div>
   );

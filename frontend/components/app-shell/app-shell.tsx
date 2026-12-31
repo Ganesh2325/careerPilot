@@ -11,6 +11,7 @@ import { ErrorState } from "../common/query-state";
 import { useAuth } from "../providers/auth-provider";
 import { Icon } from "../ui/icons";
 import { Sidebar } from "./sidebar";
+import { OnboardingGate } from "./onboarding-gate";
 import { UserMenu } from "./user-menu";
 import { VerifyEmailBanner } from "./verify-email-banner";
 
@@ -143,7 +144,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         {!user.email_verified ? <VerifyEmailBanner /> : null}
         <main id="main" className="flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-          {children}
+          <OnboardingGate pathname={pathname}>{children}</OnboardingGate>
         </main>
       </div>
     </div>

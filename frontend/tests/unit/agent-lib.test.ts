@@ -12,7 +12,6 @@ import {
   formatTokens,
   formatUsd,
   intentChips,
-  laterPhase,
   providerLabel,
   workflowTone,
 } from "../../lib/agent-format.ts";
@@ -173,12 +172,6 @@ describe("agent formatting", () => {
     assert.equal(activityPollInterval(0, true), 30_000);
     assert.equal(activityPollInterval(3, false), false);
   });
-
-  it("finds the phase for skipped later stages", () => {
-    assert.equal(laterPhase([{ available_in_phase: 5 }, { available_in_phase: 4 }]), 4);
-    assert.equal(laterPhase([]), 5, "defaults to the phase after the current one (4)");
-    assert.equal(laterPhase(null), 5);
-  });
 });
 
 describe("agent settings form", () => {
@@ -244,11 +237,10 @@ describe("agent settings form", () => {
     assert.deepEqual(result.value?.enabled_sources, ["mock"]);
   });
 
-  it("only lets enabled agents up to Phase 4 be switched", () => {
-    assert.equal(isAgentToggleable({ phase: 3, enabled: true }), true);
-    assert.equal(isAgentToggleable({ phase: 4, enabled: true }), true, "resume_tailoring is phase 4");
-    assert.equal(isAgentToggleable({ phase: 5, enabled: true }), false);
-    assert.equal(isAgentToggleable({ phase: 4, enabled: false }), false);
+  it("only lets built, enabled agents be switched", () => {
+    assert.equal(isAgentToggleable({ available: true, enabled: true }), true);
+    assert.equal(isAgentToggleable({ available: false, enabled: true }), false);
+    assert.equal(isAgentToggleable({ available: true, enabled: false }), false);
     assert.deepEqual(toggleName(["a", "b"], "a", false), ["b"]);
     assert.deepEqual(toggleName(["b"], "a", true), ["b", "a"]);
     assert.deepEqual(toggleName(["a"], "a", true), ["a"]);
@@ -279,7 +271,7 @@ describe("report as text", () => {
       "- Kafka: required by 4 jobs",
       "- Lever: failed, fetched 0, new 0 — error: Timed out",
       "- [pass] No invented skills: All skills cited",
-      "- Tailored resumes (available in Phase 4)",
+      "- Tailored resumes",
       "- Review shortlisted jobs: https://app.example.com/jobs?ordering=-match_score",
       "AI usage: 1,200 in · 300 out · $0.0012",
     ]) {

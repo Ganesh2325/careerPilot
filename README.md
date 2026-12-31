@@ -4,14 +4,14 @@ An AI job-application workspace. One orchestrator agent takes a plain-language r
 
 ## Status
 
-| Phase | Scope | Status |
-|---|---|---|
-| 0 | Design docs; framework-independent resume extraction core | Done |
-| 1 | Auth, consent, uploads, extraction, profile review, preferences, dashboard, privacy | Backend tested; frontend written and type-checked, not yet built |
-| 2 | Job discovery: Greenhouse, Lever, link import, manual entry, deduplication, freshness | Backend tested; frontend written and type-checked, not yet built |
-| 3–7 | Orchestration, tailoring, applications, extension, advanced agents | Planned |
+| Scope | Status |
+|---|---|
+| Accounts, consent, uploads, extraction, profile review, preferences, dashboard, privacy | Built |
+| Job discovery: Remotive, Jobicy, Adzuna, Greenhouse, Lever, link import, manual entry, deduplication, freshness | Built |
+| Agent orchestration, match scoring, resume tailoring | Built |
+| Applications, browser extension, outreach, interview preparation | Not built yet |
 
-See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for details.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for details.
 
 ## Run it locally
 
@@ -27,7 +27,7 @@ Open http://localhost:3000. Details and the Docker option are in [docs/local-dev
 - [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [System architecture](docs/SYSTEM_ARCHITECTURE.md): technology choices, trade-offs, module boundaries
 - [Agent architecture](docs/AGENT_ARCHITECTURE.md): orchestrator, task contract, permissions, quality gates
-- [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md)
+- [Roadmap](docs/ROADMAP.md)
 - [Security and privacy](docs/SECURITY_AND_PRIVACY.md)
 
 ## What exists today
@@ -41,9 +41,9 @@ Open http://localhost:3000. Details and the Docker option are in [docs/local-dev
 - **Privacy:** consent records, full data export, account deletion, personal audit log.
 - **Operations:** dashboard summary from real data, liveness and readiness checks, OpenAPI docs at `/api/v1/docs/`, JSON logs with request IDs and secret redaction.
 
-- **Job discovery (Phase 2):** public Greenhouse and Lever job boards, job-link import (JSON-LD), manual entry, labeled demo data; exact and probable duplicate detection with provenance; posting date kept separate from discovery date; searches where one failing source doesn't stop the rest.
+- **Job discovery:** Remotive and Jobicy remote-job feeds, Adzuna with your own free key, public Greenhouse and Lever job boards, job-link import (JSON-LD), manual entry, labeled demo data (off by default); exact and probable duplicate detection with provenance; posting date kept separate from discovery date; searches where one failing source doesn't stop the rest.
 
-`frontend/` holds the Next.js screens for Phases 1 and 2: landing page, sign-in flows, onboarding, resume studio, profile review, preferences, dashboard, job discovery, integrations, and settings.
+`frontend/` holds the Next.js screens: landing page, sign-in flows, onboarding, resume studio, profile review, preferences, dashboard, job discovery, the AI job assistant, resume tailoring, integrations, and settings.
 
 Guides: [local development](docs/local-development.md), [API reference](docs/api-reference.md), [database design](docs/database-design.md), [integrations](docs/integrations.md), [frontend](docs/frontend.md).
 
@@ -67,4 +67,4 @@ infrastructure/   Dockerfile, smoke-test script, proposed CI workflow (ci/)
 docker-compose.yml, .env.example
 ```
 
-`frontend/` is the Next.js app (see [frontend/README.md](frontend/README.md) and [docs/frontend.md](docs/frontend.md)). `browser-extension/` arrives in Phase 6.
+`frontend/` is the Next.js app (see [frontend/README.md](frontend/README.md) and [docs/frontend.md](docs/frontend.md)). The browser extension is not built yet.

@@ -38,7 +38,8 @@ export SECURE_SSL_REDIRECT=false
 export FRONTEND_URL="${FRONTEND_URL:-http://localhost:3000}"
 export CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-http://localhost:3000}"
 export EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
-export JOB_SOURCES_ENABLE_MOCK="${JOB_SOURCES_ENABLE_MOCK:-true}"
+export JOB_SOURCES_ENABLE_MOCK="${JOB_SOURCES_ENABLE_MOCK:-false}"
+export BACKGROUND_THREAD=true
 
 mkdir -p "$VAR"
 
@@ -81,6 +82,7 @@ if [ -n "${GEMINI_API_KEY:-}" ]; then
 else
   echo "AI provider: mock (set GEMINI_API_KEY in .env to use Gemini)"
 fi
+echo "To test the job sources: cd backend && $PY manage.py check_sources"
 echo "Verification and password-reset emails are printed to backend/var/server.log."
 
 if [ "$MODE" = "backend" ]; then

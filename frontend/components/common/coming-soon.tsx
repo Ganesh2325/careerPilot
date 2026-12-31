@@ -8,14 +8,14 @@ import { Card, CardContent } from "../ui/card";
 import { Icon } from "../ui/icons";
 import { PageHeader } from "./page-header";
 
-/** Shared page for screens that arrive in a later phase. Explains the feature; no fake data or actions. */
+/** Shared page for screens that are not built yet. Explains the feature; no fake data or actions. */
 export function ComingSoon({ feature }: { feature: UpcomingFeatureKey }) {
   const info = UPCOMING_FEATURES[feature];
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title={info.title}
-        eyebrow={<Badge tone="primary">Coming in Phase {info.phase}</Badge>}
+        eyebrow={<Badge tone="primary">Coming soon</Badge>}
         description={info.summary}
       />
       <Card>

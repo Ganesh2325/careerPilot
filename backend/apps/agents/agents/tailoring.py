@@ -1,4 +1,4 @@
-"""Resume tailoring (Phase 4): choose the jobs, then tailor one resume per job.
+"""Resume tailoring: choose the jobs, then tailor one resume per job.
 
 One agent runs two kinds of task:
 
@@ -37,7 +37,6 @@ class ResumeTailoringAgent(Agent):
         "the page limit, with every change explained. Missing skills are reported as gaps, never added."
     )
     kind = "hybrid"
-    phase = 4
     permissions = frozenset({"profile.read_verified", "jobs.read", "documents.write_draft", "llm.generate"})
     timeout_s = 120
     max_attempts = 2

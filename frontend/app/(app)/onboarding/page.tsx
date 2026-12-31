@@ -11,7 +11,7 @@ export default function OnboardingPage() {
       <div className="mx-auto max-w-5xl">
         <PageHeader
           title="Set up your workspace"
-          description="Nine short steps. Your progress is saved as you go, and you can skip optional steps."
+          description="Nine short steps. Your progress is saved as you go, and fields marked * are required."
         />
       </div>
       <OnboardingWizard />

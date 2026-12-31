@@ -49,12 +49,33 @@ const LIST_LIMITS: Partial<Record<keyof SearchProfileInput, { items: number; len
   excluded_technologies: { items: 50, length: 80 },
 };
 
-export function validateSearchProfile(input: SearchProfileInput): FieldErrors {
+export type EditorSections = "all" | "preferences" | "industries";
+
+const REQUIRED_PREFERENCES = [
+  ["locations", "Add at least one location."],
+  ["work_modes", "Choose at least one work mode."],
+  ["employment_types", "Choose at least one employment type."],
+  ["experience_levels", "Choose at least one experience level."],
+  ["required_skills", "Add at least one required skill."],
+] as const;
+
+export function validateSearchProfile(
+  input: SearchProfileInput,
+  sections: EditorSections = "all",
+): FieldErrors {
   const errors: FieldErrors = {};
   const name = input.name.trim();
   if (!name) errors.name = "Give this search profile a name.";
   else if (name.length > 80) errors.name = "Name must be at most 80 characters.";
   if (input.target_titles.length === 0) errors.target_titles = "Add at least one target title.";
+  if (sections !== "industries") {
+    for (const [key, message] of REQUIRED_PREFERENCES) {
+      if (input[key].length === 0) errors[key] = message;
+    }
+  }
+  if (sections !== "preferences" && input.industries.length === 0) {
+    errors.industries = "Add at least one industry.";
+  }
   for (const [key, limit] of Object.entries(LIST_LIMITS) as Array<
     [keyof SearchProfileInput, { items: number; length: number }]
   >) {

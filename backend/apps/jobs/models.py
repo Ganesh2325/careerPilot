@@ -1,4 +1,4 @@
-"""Job discovery data. Every row is owned by one user (see docs/database-design.md, Phase 2)."""
+"""Job discovery data. Every row is owned by one user (see docs/database-design.md)."""
 
 from __future__ import annotations
 
@@ -177,7 +177,7 @@ class MatchCategory(models.TextChoices):
 
 
 class JobMatch(OwnedModel):
-    """A fit estimate of one listing against one version of the user's verified profile (Phase 3)."""
+    """A fit estimate of one listing against one version of the user's verified profile."""
 
     listing = models.ForeignKey(JobListing, on_delete=models.CASCADE, related_name="matches")
     search_profile = models.ForeignKey(

@@ -114,7 +114,7 @@ def _cost(workflow: AgentWorkflow) -> dict[str, Any]:
 def workflow_summary(wf: AgentWorkflow, tasks: list[AgentTask] | None = None) -> dict[str, Any]:
     if tasks is None:
         tasks = list(wf.tasks.all())
-    counted = [t for t in tasks if t.stage != "later_phases"]
+    counted = [t for t in tasks if t.stage != "later_steps"]
     provider = (wf.settings_snapshot or {}).get("provider") or {}
     return {
         "id": str(wf.pk),

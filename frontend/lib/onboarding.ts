@@ -18,7 +18,6 @@ export interface OnboardingStep {
   id: OnboardingStepId;
   title: string;
   description: string;
-  optional: boolean;
 }
 
 export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
@@ -27,63 +26,54 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
     id: "basics",
     title: "Basic details",
     description: "Your name and how recruiters can reach you.",
-    optional: false,
   },
   {
     number: 2,
     id: "resume",
     title: "Upload your resume",
     description: "PDF, DOCX, or TXT up to 5 MB.",
-    optional: true,
   },
   {
     number: 3,
     id: "extraction",
     title: "Analyze your resume",
     description: "CareerPilot reads the text and lists what it found.",
-    optional: true,
   },
   {
     number: 4,
     id: "review",
     title: "Review your profile",
     description: "Confirm or correct each item. Only verified items are ever used.",
-    optional: true,
   },
   {
     number: 5,
     id: "preferences",
     title: "Career preferences",
     description: "Target roles, locations, work modes, and salary.",
-    optional: true,
   },
   {
     number: 6,
     id: "companies",
     title: "Industries and companies",
     description: "Industries you like and companies to target or avoid.",
-    optional: true,
   },
   {
     number: 7,
     id: "sources",
     title: "Discovery sources",
-    description: "Where CareerPilot looks for jobs.",
-    optional: true,
+    description: "Where CareerPilot looks for jobs. Free sources are already on.",
   },
   {
     number: 8,
     id: "privacy",
     title: "Privacy and automation",
     description: "What CareerPilot may do for you. Everything is off by default.",
-    optional: true,
   },
   {
     number: 9,
     id: "finish",
     title: "Finish",
     description: "You are ready to start.",
-    optional: false,
   },
 ];
 
@@ -123,4 +113,17 @@ export function progressPercent(step: number): number {
 /** The step to persist when moving: never move the saved pointer backwards. */
 export function stepToPersist(savedStep: number, targetStep: number): number {
   return Math.max(clampStep(savedStep), clampStep(targetStep));
+}
+
+/** Step id -> what is still missing, as reported by the server. */
+export type MissingByStep = Partial<Record<OnboardingStepId, string[]>>;
+
+export function missingFor(missing: MissingByStep | undefined, step: number): string[] {
+  return missing?.[stepByNumber(step).id] ?? [];
+}
+
+/** The furthest step that can be opened: every step before it is complete. */
+export function furthestOpenStep(missing: MissingByStep): number {
+  const blocked = ONBOARDING_STEPS.find((s) => (missing[s.id]?.length ?? 0) > 0);
+  return blocked ? blocked.number : ONBOARDING_STEP_COUNT;
 }

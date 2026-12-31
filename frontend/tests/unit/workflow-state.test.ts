@@ -37,7 +37,7 @@ describe("workflow reducer", () => {
     state = applyWorkflowEvent(state, event(4, "task.status", { status: "completed" }, "t2"));
     assert.equal(stageOf(state, "searching_jobs"), "completed");
     assert.equal(stageOf(state, "evaluating_matches"), "pending");
-    assert.equal(stageOf(state, "later_phases"), "skipped", "stages without tasks keep the server status");
+    assert.equal(stageOf(state, "later_steps"), "skipped", "stages without tasks keep the server status");
     assert.deepEqual(state.workflow.progress, { completed: 2, total: 3 });
   });
 
@@ -176,12 +176,12 @@ describe("workflow derivation helpers", () => {
       progress: { completed: 0, total: 2 },
     });
     assert.deepEqual(deriveProgress(byTasks), { completed: 1, total: 2 });
-    // Nine stages since Phase 4 added customizing_resumes.
+    // Nine stages, including customizing_resumes.
     const byStages = workflow({ progress: { completed: 0, total: 9 } });
     assert.deepEqual(
       deriveProgress(byStages),
       { completed: 3, total: 9 },
-      "2 completed + later_phases skipped",
+      "2 completed + later_steps skipped",
     );
     const other = workflow({ progress: { completed: 4, total: 11 } });
     assert.deepEqual(deriveProgress(other), { completed: 4, total: 11 });

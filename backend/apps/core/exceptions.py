@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
+from django.db import OperationalError
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
+
+logger = logging.getLogger(__name__)
 
 
 class DomainError(APIException):
@@ -24,10 +28,22 @@ class DomainError(APIException):
             self.status_code = status_code
 
 
+def _server_error(exc: Exception, context: dict[str, Any]) -> Response:
+    """Unexpected failures still answer with the standard JSON body, so the UI can explain them."""
+    logger.error("Unhandled API error", exc_info=exc)
+    request_id = getattr(context.get("request"), "request_id", None)
+    if isinstance(exc, OperationalError):
+        code, message, status_code = "database_busy", "The database is busy. Try again in a few seconds.", 503
+    else:
+        code, status_code = "server_error", 500
+        message = f"The server hit an unexpected error. Check the server log for request ID {request_id}."
+    return Response({"error": {"code": code, "message": message, "details": None}}, status=status_code)
+
+
 def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
     response = exception_handler(exc, context)
     if response is None:
-        return None
+        return _server_error(exc, context)
     if isinstance(exc, DomainError):
         code, message, details = exc.error_code, str(exc.detail), exc.details
     elif isinstance(exc, APIException):

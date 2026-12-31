@@ -73,7 +73,7 @@ export function ExtractionStep({ versionId }: { versionId: string | null }) {
     return (
       <EmptyState
         title="No resume uploaded yet"
-        description="Go back to upload a resume, or skip this step and add your profile details by hand later."
+        description="Go back to the previous step and upload your resume."
       />
     );
   }
@@ -85,8 +85,7 @@ export function ExtractionStep({ versionId }: { versionId: string | null }) {
     return (
       <Alert tone="danger" live="assertive" title="Analysis failed">
         {v.extraction_error_code ? `Reason: ${humanize(v.extraction_error_code)}. ` : ""}
-        Go back and upload a different file (a text-based PDF or DOCX works best), or skip and add items
-        yourself.
+        Go back and upload a different file (a text-based PDF or DOCX works best).
       </Alert>
     );
   }
@@ -187,8 +186,8 @@ export function SourcesStep() {
       <section className="grid gap-3">
         <h3 className="text-sm font-semibold">Company job boards</h3>
         <p className="text-sm text-muted-foreground">
-          Add Greenhouse, Lever, or Ashby boards of companies you like. You only need the board name; no
-          account or password.
+          Add Greenhouse or Lever boards of companies you like. You only need the board name; no account or
+          password.
         </p>
         <BoardSubscriptions />
       </section>
