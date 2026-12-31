@@ -87,8 +87,9 @@ def load_prompt(name: str, version: str = "v1") -> Prompt:
     if not _NAME.fullmatch(name) or not re.fullmatch(r"v\d{1,3}", version):
         raise PromptError("Invalid prompt reference.")
     path = PROMPTS_DIR / name / f"{version}.md"
-    raw = path.read_bytes()
-    text = raw.decode("utf-8")
+    # Git on Windows checks files out with CRLF line endings; prompts must load the same everywhere.
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    text = raw.decode("utf-8-sig")
     meta, body = _front_matter(text, f"{name}/{version}")
     tier = meta.get("tier", "fast")
     if tier not in ("fast", "standard"):

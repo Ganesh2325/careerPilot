@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from django.conf import settings
 from django.db import OperationalError
 from rest_framework import status
 from rest_framework.exceptions import APIException
@@ -37,6 +38,8 @@ def _server_error(exc: Exception, context: dict[str, Any]) -> Response:
     else:
         code, status_code = "server_error", 500
         message = f"The server hit an unexpected error. Check the server log for request ID {request_id}."
+        if settings.DEBUG:  # local use: name the failure so it can be reported without reading the log
+            message += f" ({type(exc).__name__})"
     return Response({"error": {"code": code, "message": message, "details": None}}, status=status_code)
 
 
