@@ -39,6 +39,7 @@ REST_FRAMEWORK = {
 }
 JOB_SOURCES_ENABLE_MOCK = True
 JOB_SOURCES_ENABLE_FEEDS = False  # no test touches the network
+JOB_SOURCES_ENABLE_MCP = False
 ADZUNA_APP_ID = ""
 ADZUNA_APP_KEY = ""
 # No test ever calls a real LLM: the mock provider, or fakes installed by the tests.

@@ -23,7 +23,7 @@ class JobDiscoveryAgent(Agent):
     title = "Job discovery"
     description = "Searches one permitted job source and stores what it finds, with provenance."
     permissions = frozenset({"jobs.search_source", "jobs.write"})
-    timeout_s = 90
+    timeout_s = 300
     max_attempts = 2  # stays within the strictest provider limit (two requests a minute)
 
     def run(self, ctx: AgentContext) -> AgentResult:

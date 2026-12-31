@@ -111,3 +111,24 @@ Jobs typed in by the user (`POST /jobs/manual/`). Nothing is fetched. Status sta
 2. Add one module under `connectors/job_sources/` implementing `JobSourceAdapter`, with fictional fixtures under `backend/tests/fixtures/job_sources/` and unit tests that use the fake transport.
 3. Set `permission_status` from the review. Only `permitted` and `permitted_with_conditions` can be enabled.
 4. Register it in `build_registry` and `ALL_METADATA`.
+
+## MCP job-search servers
+
+`connectors/job_sources/mcp.py` searches jobs through MCP servers (Streamable HTTP). CareerPilot calls only search
+tools, never apply, profile, or account tools, and sends only the role, location, result limit, and posting age.
+Results pass the same title, location, and freshness filters, deduplication, and matching as every other source.
+
+| Key | Server | Needs |
+|---|---|---|
+| `worklittle` | https://mcp.worklittle.com/ | Nothing |
+| `neverapply` | https://neverapply.co/mcp | Nothing (10 results without sign-in) |
+| `startup_jobs` | https://api.startup.jobs/mcp | Nothing; optional `STARTUP_JOBS_API_KEY` |
+| `careercopilot` | https://careercopilot.academy/api/mcp | Nothing; UK NHS jobs, searched only for UK locations |
+| `landed` | https://mcp.landed.jobs/mcp | `LANDED_TOKEN` |
+| `apify_*` (8) | Apify actors | `APIFY_TOKEN` (spends credits) and listing in `APIFY_SOURCES` |
+
+Run `python manage.py check_sources --details` to see which servers answer and which tools they offer.
+
+Verification: tool names and sign-in rules for Worklittle, NeverApply, and Landed come from their GitHub READMEs.
+The other servers' docs could not be opened from the build sandbox. No server has been called for real, so argument
+and result mapping (`mcp_parse.py`) is tested only against a fake server. Review each provider's terms before public use.

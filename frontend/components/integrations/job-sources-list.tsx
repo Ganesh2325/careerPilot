@@ -16,7 +16,7 @@ function SourceRow({ source }: { source: JobSource }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-medium">{source.name}</p>
         {source.is_mock ? <Badge tone="warning">Demo data</Badge> : null}
-        {source.available ? <Badge tone="success">On</Badge> : <Badge tone="warning">Needs a free key</Badge>}
+        {source.available ? <Badge tone="success">On</Badge> : <Badge tone="warning">Needs setup</Badge>}
       </div>
       <dl className="grid gap-x-6 gap-y-1 text-sm text-muted-foreground sm:grid-cols-2">
         <div>

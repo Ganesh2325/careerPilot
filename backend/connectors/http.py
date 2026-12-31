@@ -53,6 +53,7 @@ class HttpRequest:
     headers: Mapping[str, str]
     timeout: float
     max_bytes: int
+    body: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,8 @@ def default_transport(request: HttpRequest) -> HttpResponse:
     Each address is tried in turn, IPv4 first: many home networks resolve IPv6 addresses they cannot reach.
     """
     addresses = sorted(request.addresses, key=lambda a: ":" in a)
+    if request.method != "GET":
+        addresses = addresses[:1]
     for address in addresses[:-1]:
         try:
             return _request_via(request, address)
@@ -126,9 +129,12 @@ def _request_via(request: HttpRequest, address: str) -> HttpResponse:
     else:
         conn = _PinnedHTTPConnection(request.host, request.port, address=address, timeout=request.timeout)
     try:
-        conn.request(request.method, target, headers=dict(request.headers))
+        conn.request(request.method, target, body=request.body, headers=dict(request.headers))
         response = conn.getresponse()
-        body = response.read(request.max_bytes + 1)
+        if "text/event-stream" in (response.getheader("content-type") or ""):
+            body = _read_reply_stream(response, request.max_bytes)
+        else:
+            body = response.read(request.max_bytes + 1)
         if len(body) > request.max_bytes:
             raise HttpClientError("response_too_large", "The response is larger than the allowed limit.")
         headers = {name.lower(): value for name, value in response.getheaders()}
@@ -141,6 +147,21 @@ def _request_via(request: HttpRequest, address: str) -> HttpResponse:
         raise HttpClientError("connection_failed", "Could not connect to the source.", retryable=True) from exc
     finally:
         conn.close()
+
+
+def _read_reply_stream(response: http.client.HTTPResponse, max_bytes: int) -> bytes:
+    """Read server-sent events up to the JSON-RPC reply; some servers keep the stream open afterwards."""
+    received, replied = bytearray(), False
+    while len(received) <= max_bytes:
+        line = response.readline(max_bytes + 1)
+        if not line:
+            break
+        received += line
+        if line.startswith(b"data:") and (b'"result"' in line or b'"error"' in line):
+            replied = True
+        elif replied and not line.strip():
+            break
+    return bytes(received)
 
 
 class SafeHttpClient:
@@ -209,6 +230,26 @@ class SafeHttpClient:
                 continue
             return response
         raise HttpClientError("too_many_redirects", "The source redirected too many times.")
+
+    def post(self, url: str, body: bytes, headers: Mapping[str, str]) -> HttpResponse:
+        """POST without following redirects, so a token is only ever sent to the host asked for."""
+        safe_url, host, port, addresses = self._check(url)
+        response = self._transport(
+            HttpRequest(
+                method="POST",
+                url=safe_url,
+                host=host,
+                port=port,
+                addresses=addresses,
+                headers={"User-Agent": self.user_agent, "Accept-Encoding": "identity", **headers},
+                timeout=self.timeout,
+                max_bytes=self.max_bytes,
+                body=body,
+            )
+        )
+        if len(response.body) > self.max_bytes:
+            raise HttpClientError("response_too_large", "The response is larger than the allowed limit.")
+        return response
 
     def get_json(self, url: str) -> Any:
         response = self.get(url, accept="application/json")

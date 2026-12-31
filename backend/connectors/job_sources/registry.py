@@ -6,8 +6,8 @@ status changed at runtime takes effect immediately.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 
 from connectors.http import SafeHttpClient
 
@@ -19,6 +19,7 @@ from .greenhouse import GreenhouseAdapter
 from .jobicy import JobicyAdapter
 from .lever import LeverAdapter
 from .manual import ManualAdapter
+from .mcp import SERVERS, Cache, McpAdapter, metadata_for
 from .mock import MockAdapter
 from .remotive import RemotiveAdapter
 from .user_url import UserUrlAdapter
@@ -26,7 +27,7 @@ from .user_url import UserUrlAdapter
 # Every source CareerPilot knows about, enabled or not, so stored listings can always be labeled.
 ALL_METADATA: dict[str, SourceMetadata] = {
     m.METADATA.key: m.METADATA for m in (remotive, jobicy, adzuna, greenhouse, lever, ashby, user_url, manual, mock)
-}
+} | {s.key: metadata_for(s) for s in SERVERS}
 
 
 class SourceNotPermitted(SourceError):
@@ -100,6 +101,12 @@ def build_registry(
     adzuna_app_key: str = "",
     adzuna_country: str = "in",
     enable_feeds: bool = True,
+    enable_mcp: bool = False,
+    mcp_tokens: Mapping[str, str] | None = None,
+    mcp_client: SafeHttpClient | None = None,
+    mcp_max_results: int = 25,
+    apify_sources: tuple[str, ...] = ("all",),
+    cache: Cache | None = None,
     extra: Iterable[JobSourceAdapter] = (),
 ) -> SourceRegistry:
     registry = SourceRegistry()
@@ -110,6 +117,16 @@ def build_registry(
             registry.offer(AdzunaAdapter(client, app_id=adzuna_app_id, app_key=adzuna_app_key, country=adzuna_country))
         else:
             registry.unconfigured(adzuna.METADATA)
+    for server in SERVERS if enable_mcp else ():
+        token = (mcp_tokens or {}).get(server.token_env, "")
+        if server.token_required and not token:
+            registry.unconfigured(metadata_for(server))
+            continue
+        if server.key.startswith("apify_") and not {"all", server.key} & set(apify_sources):
+            hint = f"Costs Apify credits per search. To turn it on, add {server.key} to APIFY_SOURCES in .env."
+            registry.unconfigured(replace(metadata_for(server), setup_hint=hint))
+            continue
+        registry.offer(McpAdapter(mcp_client or client, server, token=token, max_results=mcp_max_results, cache=cache))
     ats: list[JobSourceAdapter] = [GreenhouseAdapter(client), LeverAdapter(client), AshbyAdapter(client)]
     for adapter in ats:
         registry.offer(adapter)

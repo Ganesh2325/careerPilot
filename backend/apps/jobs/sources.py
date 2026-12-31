@@ -48,6 +48,16 @@ class CachingHttpClient(SafeHttpClient):
         return data
 
 
+def mcp_client() -> SafeHttpClient:
+    """MCP searches, especially Apify runs, take longer than a feed request."""
+    return SafeHttpClient(
+        transport=get_transport(),
+        resolver=get_resolver(),
+        timeout=settings.JOB_SOURCES_MCP_TIMEOUT,
+        user_agent=settings.JOB_SOURCES_USER_AGENT,
+    )
+
+
 def http_client() -> SafeHttpClient:
     return CachingHttpClient(
         transport=get_transport(),
@@ -65,6 +75,12 @@ def get_registry() -> SourceRegistry:
         adzuna_app_key=settings.ADZUNA_APP_KEY,
         adzuna_country=settings.ADZUNA_COUNTRY,
         enable_feeds=settings.JOB_SOURCES_ENABLE_FEEDS,
+        enable_mcp=settings.JOB_SOURCES_ENABLE_MCP,
+        mcp_tokens=settings.MCP_TOKENS,
+        mcp_client=mcp_client(),
+        mcp_max_results=settings.MCP_MAX_RESULTS,
+        apify_sources=tuple(settings.APIFY_SOURCES),
+        cache=cache,
         extra=extra_adapters(),
     )
 

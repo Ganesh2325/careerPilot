@@ -25,6 +25,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"connectors/job_sources/mcp.py" = ["S105", "S106"] # names of environment variables, not secrets
 "tests/**" = ["S101", "S104", "S105", "S106"]
 
 [tool.ruff.lint.isort]

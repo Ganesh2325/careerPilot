@@ -174,6 +174,13 @@ CELERY_BEAT_SCHEDULE = {
 # Fictional demo jobs are off unless asked for, so results are real postings.
 JOB_SOURCES_ENABLE_MOCK = env_bool("JOB_SOURCES_ENABLE_MOCK", False)
 JOB_SOURCES_ENABLE_FEEDS = env_bool("JOB_SOURCES_ENABLE_FEEDS", True)  # Remotive, Jobicy, Adzuna
+# MCP job-search servers (see connectors/job_sources/mcp.py). Tokens are only needed by some of them.
+JOB_SOURCES_ENABLE_MCP = env_bool("JOB_SOURCES_ENABLE_MCP", True)
+JOB_SOURCES_MCP_TIMEOUT = float(env_int("JOB_SOURCES_MCP_TIMEOUT", 75))
+MCP_MAX_RESULTS = env_int("MCP_MAX_RESULTS", 25)
+# Each Apify actor costs credits per search, so only one runs unless you list more (or "all").
+APIFY_SOURCES = env_list("APIFY_SOURCES", "apify_live_career")
+MCP_TOKENS = {name: env_str(name, "") for name in ("APIFY_TOKEN", "LANDED_TOKEN", "STARTUP_JOBS_API_KEY")}
 # Free key from https://developer.adzuna.com/ adds jobs located in India (and other countries).
 ADZUNA_APP_ID = env_str("ADZUNA_APP_ID", "")
 ADZUNA_APP_KEY = env_str("ADZUNA_APP_KEY", "")
