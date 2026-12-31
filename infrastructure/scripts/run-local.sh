@@ -16,12 +16,23 @@ FRONTEND="$ROOT/frontend"
 VAR="$BACKEND/var"
 PYTHON="${PYTHON:-python3}"
 
+# Read KEY=value lines as plain text (never as shell code). Empty values are ignored.
+load_env() {
+  local line key value
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}" # files saved on Windows
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    value="${BASH_REMATCH[2]}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+    if [ -n "$value" ]; then export "$key=$value"; fi
+  done <"$1"
+}
+
 if [ -f "$ROOT/.env" ]; then
   echo "Loading settings from .env"
-  set -a
-  # shellcheck disable=SC1091
-  . "$ROOT/.env"
-  set +a
+  load_env "$ROOT/.env"
 fi
 
 # Local defaults. Values from .env win, except the ones that must be local for this mode.
