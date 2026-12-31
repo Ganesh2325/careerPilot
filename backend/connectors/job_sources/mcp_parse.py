@@ -17,11 +17,13 @@ from .base import NormalizedJob, parse_iso_datetime
 QUERY_KEYS = (
     "query", "q", "keywords", "keyword", "search", "searchquery", "searchterm", "role", "roles", "jobtitle",
     "jobtitles", "title", "titles", "titlesearch", "titlekeywords", "queries", "searchqueries", "position",
-    "positions", "description", "prompt",
+    "positions", "description", "prompt", "jobtitleor", "tag",
 )  # fmt: skip
 LOCATION_KEYS = ("location", "locations", "place", "city", "locationsearch", "locationkeywords", "near", "country")
 LIMIT_KEYS = ("limit", "maxitems", "maxresults", "maxjobs", "results", "count", "pagesize", "perpage")
-AGE_KEYS = ("postedwithindays", "maxdaysold", "maxagedays", "postedwithin", "daysold")
+COUNTRY_CODE_KEYS = ("jobcountrycodeor",)
+COUNTRY_CODES = {"india": "IN", "united states": "US", "usa": "US", "united kingdom": "GB", "uk": "GB"}
+AGE_KEYS = ("postedatmaxagedays", "postedwithindays", "maxdaysold", "maxagedays", "postedwithin", "daysold")
 
 
 def _key(name: str) -> str:
@@ -60,6 +62,13 @@ def build_arguments(
         arguments[name] = max(value, low) if isinstance(low, int) else value
     if days and (name := _find(properties, AGE_KEYS)) and properties[name].get("type") in ("integer", "number"):
         arguments[name] = days
+    # Some servers filter by country code, and require a posting age to keep the search bounded.
+    if name := _find(properties, COUNTRY_CODE_KEYS):
+        codes = [code for word, code in COUNTRY_CODES.items() if re.search(rf"\b{word}\b", location.lower())]
+        if codes:
+            arguments[name] = codes[:1]
+        if age := _find(properties, ("postedatmaxagedays",)):
+            arguments.setdefault(age, days or 30)
     required = schema.get("required") or []
     return arguments if all(r in arguments or "default" in (properties.get(r) or {}) for r in required) else None
 
@@ -110,14 +119,29 @@ def _date(value: Any, now: datetime) -> datetime | None:
 
 def parse_job(item: dict[str, Any], *, source_key: str, now: datetime) -> NormalizedJob | None:
     title = _text(_first(item, "title", "jobtitle", "position", "positiontitle"))
-    url = _text(_first(item, "applyurl", "url", "joburl", "applicationurl", "externalurl", "link", "applylink"))
+    url = _text(
+        _first(
+            item,
+            "applyurl",
+            "url",
+            "joburl",
+            "applicationurl",
+            "externalurl",
+            "link",
+            "applylink",
+            "finalurl",
+            "detailspageurl",
+        )
+    )
     if not title or not url.lower().startswith(("https://", "http://")):
         return None
     company = _text(_first(item, "companyname", "company", "organization", "employer", "hiringorganization"))
-    location = _text(_first(item, "location", "locations", "locationtext", "locationsderived", "city", "joblocation"))
+    location = _text(
+        _first(item, "location", "locations", "locationtext", "locationsderived", "city", "joblocation", "jobgeo")
+    )
     remote = _first(item, "remote", "isremote", "remotederived") is True or "remote" in location.lower()
     external = _text(_first(item, "id", "jobid")) or hashlib.sha256(url.encode()).hexdigest()[:32]
-    salary = _first(item, "salary", "salarytext", "compensation", "pay")
+    salary = _first(item, "salary", "salarytext", "salarystring", "compensation", "pay")
     return NormalizedJob(
         source_key=source_key,
         external_id=external[:190],
@@ -130,7 +154,7 @@ def parse_job(item: dict[str, Any], *, source_key: str, now: datetime) -> Normal
         apply_url=url,
         source_url=url,
         posted_at=_date(
-            _first(item, "postedat", "dateposted", "publishedat", "posteddate", "posted", "createdat"), now
+            _first(item, "postedat", "dateposted", "publishedat", "posteddate", "posted", "createdat", "pubdate"), now
         ),
         employment_type=_text(_first(item, "employmenttype", "jobtype", "type")) or None,
         raw_compensation_text=salary.strip() if isinstance(salary, str) else None,

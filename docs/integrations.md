@@ -125,7 +125,11 @@ Results pass the same title, location, and freshness filters, deduplication, and
 | `startup_jobs` | https://api.startup.jobs/mcp | Nothing; optional `STARTUP_JOBS_API_KEY` |
 | `careercopilot` | https://careercopilot.academy/api/mcp | Nothing; UK NHS jobs, searched only for UK locations |
 | `landed` | https://mcp.landed.jobs/mcp | `LANDED_TOKEN` |
-| `apify_*` (8) | Apify actors | `APIFY_TOKEN` (spends credits) and listing in `APIFY_SOURCES` |
+| `findyourcareer` | https://findyourcareer.io/mcp | Nothing |
+| `jobicy_mcp` | https://jobicy.com/mcp | Nothing (same listings as the `jobicy` feed; duplicates are merged) |
+| `dice` | https://mcp.dice.com/mcp | Nothing; US tech jobs, searched only for US locations |
+| `theirstack` | https://api.theirstack.com/mcp | `THEIRSTACK_API_KEY`; one credit per job returned, capped at 10 |
+| `apify_*` (12) | Apify actors | `APIFY_TOKEN` (spends credits) and listing in `APIFY_SOURCES` |
 
 Run `python manage.py check_sources --details` to see which servers answer and which tools they offer.
 

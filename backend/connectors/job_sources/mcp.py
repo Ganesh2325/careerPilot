@@ -47,6 +47,7 @@ class McpServer:
     token_required: bool = False
     tool_hint: str = ""  # preferred tool name fragment
     cache_seconds: int = 3600
+    max_results: int = 0  # 0 uses the global limit
     regions: tuple[str, ...] = ()  # only searched when a wanted location names one of these
 
 
@@ -73,6 +74,15 @@ SERVERS: tuple[McpServer, ...] = (
     McpServer("careercopilot", "Career Co-Pilot (NHS)", "https://careercopilot.academy/api/mcp",
               "UK NHS careers only.", tool_hint="search",
               regions=("uk", "united kingdom", "england", "scotland", "wales", "london")),
+    McpServer("findyourcareer", "Find Your Career", "https://findyourcareer.io/mcp",
+              "Company career pages. No sign-in.", tool_hint="search_jobs"),
+    McpServer("jobicy_mcp", "Jobicy (MCP)", "https://jobicy.com/mcp", "Remote jobs. No sign-in.",
+              tool_hint="get_jobs"),
+    McpServer("dice", "Dice", "https://mcp.dice.com/mcp", "US tech jobs, searched only for US locations.",
+              tool_hint="search_jobs", regions=("us", "usa", "united states")),
+    McpServer("theirstack", "TheirStack", "https://api.theirstack.com/mcp",
+              "Needs a TheirStack key; each job returned costs one credit.", token_env="THEIRSTACK_API_KEY",
+              token_required=True, tool_hint="search_jobs", cache_seconds=6 * 3600, max_results=10),
     McpServer("landed", "Landed", "https://mcp.landed.jobs/mcp", "AI-focused roles. Needs a Landed token.",
               token_env="LANDED_TOKEN", token_required=True, tool_hint="search"),
     _apify("apify_live_career", "Apify: live career page jobs", "conserving_celerytop/live-career-page-jobs-api"),
@@ -81,6 +91,10 @@ SERVERS: tuple[McpServer, ...] = (
     _apify("apify_magnova", "Apify: magnova career site jobs", "magnova/career-site-jobs"),
     _apify("apify_nswk", "Apify: nswk career site jobs", "career-site-jobs",
            url="https://nswk-api--career-site-jobs-mcp.apify.actor/mcp"),
+    _apify("apify_ats_scraper", "Apify: ATS jobs scraper", "glitchbound/ats-jobs-scraper"),
+    _apify("apify_workday", "Apify: Workday jobs", "glitchbound/workday-jobs-scraper"),
+    _apify("apify_ats_search", "Apify: ATS jobs search", "glitchbound/ats-jobs-search"),
+    _apify("apify_abhinav", "Apify: abhinavsharma company careers", "abhinavsharma-data/company-career-jobs"),
     _apify("apify_company_career", "Apify: company career jobs", "gleaming_carp/company-career-jobs"),
     _apify("apify_listapal", "Apify: listapal career pages", "listapal/career-page-jobs-scraper"),
     _apify("apify_automationnation", "Apify: automationnation jobs", "automationnation/career-site-jobs-api"),
@@ -90,7 +104,11 @@ SERVERS: tuple[McpServer, ...] = (
 def metadata_for(server: McpServer) -> SourceMetadata:
     hint = None
     if server.token_required:
-        where = "https://console.apify.com/settings/integrations" if server.token_env == "APIFY_TOKEN" else server.url
+        pages = {
+            "APIFY_TOKEN": "https://console.apify.com/settings/integrations",
+            "THEIRSTACK_API_KEY": "https://app.theirstack.com/settings/api-key",
+        }
+        where = pages.get(server.token_env, server.url)
         hint = f"Add {server.token_env} to .env and restart CareerPilot. Get the token at {where}"
     return SourceMetadata(
         key=server.key,
@@ -135,6 +153,10 @@ class McpAdapter(FeedAdapter):
         super().__init__(client)
         self.server, self._token, self._max, self._cache, self._now = server, token, max_results, cache, now
 
+    @property
+    def _limit(self) -> int:
+        return min(self._max, self.server.max_results or self._max)
+
     def get_source_metadata(self) -> SourceMetadata:
         return metadata_for(self.server)
 
@@ -174,7 +196,7 @@ class McpAdapter(FeedAdapter):
             if tool is None:
                 raise SourceResponseInvalid(f"{name} offers no job search tool.")
             arguments = build_arguments(
-                tool.get("inputSchema"), role=roles[index], roles=roles, location=location, limit=self._max, days=days
+                tool.get("inputSchema"), role=roles[index], roles=roles, location=location, limit=self._limit, days=days
             )
             if arguments is None:
                 raise SourceResponseInvalid(f"{name} search needs inputs CareerPilot does not know.")
@@ -184,7 +206,7 @@ class McpAdapter(FeedAdapter):
                 reader = next((t for t in tools if t["name"] in ("get-actor-output", "get-dataset-items")), None)
                 found = next((d for v in results if (d := dataset_id(v))), None)
                 if reader and found:
-                    output = session.call_tool(str(reader["name"]), {"datasetId": found, "limit": self._max})
+                    output = session.call_tool(str(reader["name"]), {"datasetId": found, "limit": self._limit})
                     results = list(payloads(output))
         except McpError as exc:
             if exc.code == "rate_limited":

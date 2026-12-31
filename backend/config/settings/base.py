@@ -180,7 +180,9 @@ JOB_SOURCES_MCP_TIMEOUT = float(env_int("JOB_SOURCES_MCP_TIMEOUT", 75))
 MCP_MAX_RESULTS = env_int("MCP_MAX_RESULTS", 25)
 # Each Apify actor costs credits per search, so only one runs unless you list more (or "all").
 APIFY_SOURCES = env_list("APIFY_SOURCES", "apify_live_career")
-MCP_TOKENS = {name: env_str(name, "") for name in ("APIFY_TOKEN", "LANDED_TOKEN", "STARTUP_JOBS_API_KEY")}
+MCP_TOKENS = {
+    name: env_str(name, "") for name in ("APIFY_TOKEN", "LANDED_TOKEN", "STARTUP_JOBS_API_KEY", "THEIRSTACK_API_KEY")
+}
 # Free key from https://developer.adzuna.com/ adds jobs located in India (and other countries).
 ADZUNA_APP_ID = env_str("ADZUNA_APP_ID", "")
 ADZUNA_APP_KEY = env_str("ADZUNA_APP_KEY", "")

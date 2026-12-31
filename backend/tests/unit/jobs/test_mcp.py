@@ -136,3 +136,47 @@ def test_only_listed_apify_sources_run() -> None:
     )
     assert registry.is_enabled("apify_magnova")
     assert not registry.is_enabled("apify_listapal")
+
+
+def test_country_code_and_age_filters_are_sent_when_supported() -> None:
+    schema = {
+        "properties": {
+            "job_title_or": {"type": "array"},
+            "job_country_code_or": {"type": "array"},
+            "posted_at_max_age_days": {"type": "integer"},
+            "limit": {"type": "integer"},
+        }
+    }
+    args = build_arguments(schema, role="A", roles=["A", "B"], location="Pune, India", limit=10, days=None)
+    assert args == {
+        "job_title_or": ["A", "B"],
+        "job_country_code_or": ["IN"],
+        "posted_at_max_age_days": 30,
+        "limit": 10,
+    }
+
+
+def test_provider_specific_result_fields_are_read() -> None:
+    dice = {
+        "title": "Dev",
+        "companyName": "X",
+        "detailsPageUrl": "https://dice.com/j/1",
+        "jobLocation": {"displayName": "Austin, TX"},
+        "postedDate": "2026-12-30T00:00:00Z",
+    }
+    jobicy = {
+        "jobTitle": "Dev",
+        "companyName": "Y",
+        "url": "https://jobicy.com/jobs/2",
+        "jobGeo": "Anywhere",
+        "pubDate": "2026-12-30T00:00:00Z",
+    }
+    first, second = find_jobs({"data": [dice, jobicy]}, source_key="k", now=NOW)
+    assert (first.location_text, first.apply_url) == ("Austin, TX", "https://dice.com/j/1")
+    assert second.location_text == "Anywhere"
+    assert first.posted_at
+    assert second.posted_at
+
+
+def test_theirstack_is_limited_to_protect_credits() -> None:
+    assert adapter(FakeServer(), "theirstack", token="t", max_results=25)._limit == 10
