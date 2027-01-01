@@ -1,8 +1,9 @@
+import { checksFor } from "@/lib/application-review";
 import { READINESS_LABELS } from "@/lib/applications";
 import { formatDateTime } from "@/lib/format";
 import type { ApplicationDetail } from "@/lib/types";
 
-import { Badge } from "../ui/badge";
+import { CheckList } from "./check-list";
 import { Section, TextList } from "./section";
 
 export function ReadinessPanel({ application: a }: { application: ApplicationDetail }) {
@@ -23,25 +24,7 @@ export function QualityPanel({ application: a }: { application: ApplicationDetai
       {quality ? (
         <>
           <p className="text-muted-foreground">Checked {formatDateTime(quality.validated_at)}</p>
-          <ul className="grid gap-2">
-            {quality.checks.map((check) => (
-              <li key={check.key} className="grid gap-1">
-                <span className="flex flex-wrap items-center gap-2">
-                  <Badge tone={check.passed ? "success" : check.severity === "block" ? "danger" : "warning"}>
-                    {check.passed ? "Passed" : check.severity === "block" ? "Blocking" : "Warning"}
-                  </Badge>
-                  {check.label}
-                </span>
-                {check.findings.length ? (
-                  <ul className="list-disc pl-5 text-muted-foreground">
-                    {check.findings.map((finding, index) => (
-                      <li key={`${index}-${finding}`}>{finding}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <CheckList checks={checksFor(a, "general")} label="Job and application checks" />
           <TextList title="Blocking findings" items={quality.blocking_findings} />
           <TextList title="Quality warnings" items={quality.warnings} />
         </>

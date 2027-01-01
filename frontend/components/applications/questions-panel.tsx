@@ -3,12 +3,14 @@
 import { useState, type FormEvent } from "react";
 
 import { useApplicationCommand } from "@/hooks/applications";
+import { checksFor } from "@/lib/application-review";
 import { buildAnswers, can, type AnswerDraft } from "@/lib/applications";
 import type { ApplicationDetail } from "@/lib/types";
 
 import { MutationError } from "../common/query-state";
 import { Button } from "../ui/button";
 import { AddQuestionForm } from "./add-question-form";
+import { CheckList } from "./check-list";
 import { QuestionField } from "./question-field";
 import { Section } from "./section";
 
@@ -43,6 +45,7 @@ export function QuestionsPanel({
 
   return (
     <Section title="Questions and answers">
+      <CheckList checks={checksFor(application, "answers")} label="Answer checks" />
       {questions.length === 0 ? <p className="text-muted-foreground">No questions yet.</p> : null}
       <form noValidate onSubmit={onSubmit} className="grid gap-4">
         {questions.map((q) => (

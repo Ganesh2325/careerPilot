@@ -53,8 +53,14 @@ function notRevertibleMessage(error: unknown): string | null {
     : null;
 }
 
-/** Every change in `order`, with revert/restore for revertible ones. */
-export function ChangeList({ generation }: { generation: ResumeGeneration }) {
+/** Every change in `order`, with revert/restore for revertible ones unless `readOnly`. */
+export function ChangeList({
+  generation,
+  readOnly = false,
+}: {
+  generation: ResumeGeneration;
+  readOnly?: boolean;
+}) {
   const action = useChangeAction();
   const changes = orderedChanges(generation.changes);
   const pendingId = action.isPending ? action.variables?.changeId : null;
@@ -116,7 +122,7 @@ export function ChangeList({ generation }: { generation: ResumeGeneration }) {
                       {target ? <p className="text-xs text-muted-foreground">{target}</p> : null}
                       {change.reason ? <p className="text-sm">{change.reason}</p> : null}
                     </div>
-                    {change.revertible ? (
+                    {change.revertible && !readOnly ? (
                       <Button
                         size="sm"
                         variant="outline"

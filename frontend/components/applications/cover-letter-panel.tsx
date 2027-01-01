@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useApplicationCommand } from "@/hooks/applications";
 import { exportCoverLetter } from "@/lib/api/applications";
+import { checksFor, letterParagraphs } from "@/lib/application-review";
 import { can } from "@/lib/applications";
 import { humanize } from "@/lib/format";
 import type { ApplicationDetail, CoverLetterLength, CoverLetterTone } from "@/lib/types";
@@ -15,10 +16,28 @@ import { Button } from "../ui/button";
 import { Field } from "../ui/field";
 import { Select } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { CheckList } from "./check-list";
 import { Section, TextList } from "./section";
 
 const TONES: readonly CoverLetterTone[] = ["professional", "enthusiastic", "direct"];
 const LENGTHS: readonly CoverLetterLength[] = ["short", "standard"];
+
+/** The letter laid out as a page. Text is rendered as React text, never HTML. */
+function LetterPreview({ text }: { text: string }) {
+  return (
+    <article
+      aria-label="Cover letter preview"
+      className="grid max-h-[32rem] content-start gap-3 overflow-auto rounded-sm bg-white p-5 font-serif leading-relaxed text-zinc-900 shadow-md ring-1 ring-black/10 [color-scheme:light]"
+      tabIndex={0}
+    >
+      {letterParagraphs(text).map((paragraph, index) => (
+        <p key={index} className="whitespace-pre-wrap break-words">
+          {paragraph}
+        </p>
+      ))}
+    </article>
+  );
+}
 
 export function CoverLetterPanel({
   application,
@@ -55,13 +74,22 @@ export function CoverLetterPanel({
         </Alert>
       ) : null}
       <TextList title="Factuality findings" items={letter?.findings ?? []} />
+      <CheckList checks={checksFor(application, "cover_letter")} label="Cover letter checks" />
       {editable ? (
         <>
-          <Field label="Letter text">
-            {(c) => (
-              <Textarea {...c} rows={14} value={text} onChange={(e) => onDraftChange(e.target.value)} />
-            )}
-          </Field>
+          <div className="grid items-start gap-3 xl:grid-cols-2">
+            <Field label="Letter text">
+              {(c) => (
+                <Textarea {...c} rows={14} value={text} onChange={(e) => onDraftChange(e.target.value)} />
+              )}
+            </Field>
+            {text.trim() ? (
+              <div className="grid min-w-0 gap-1.5">
+                <p className="text-sm font-medium">{dirty ? "Preview of unsaved text" : "Preview"}</p>
+                <LetterPreview text={text} />
+              </div>
+            ) : null}
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -123,7 +151,7 @@ export function CoverLetterPanel({
           {dirty ? <p className="text-xs text-muted-foreground">Save or discard changes first.</p> : null}
         </>
       ) : letter ? (
-        <div className="whitespace-pre-wrap break-words">{letter.text}</div>
+        <LetterPreview text={letter.text} />
       ) : null}
       <MutationError error={command.error} title="Could not update the cover letter" />
       {letter ? (

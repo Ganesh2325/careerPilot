@@ -17,10 +17,13 @@ import { ApprovalPanel } from "./approval-panel";
 import { CloseActions } from "./close-actions";
 import { CoverLetterPanel } from "./cover-letter-panel";
 import { HistoryPanel } from "./history-panel";
+import { ListingPanel } from "./listing-panel";
 import { NotesPanel } from "./notes-panel";
-import { MatchPanel, ResumePanel, SummaryPanel } from "./overview-panel";
+import { MatchPanel, SummaryPanel } from "./overview-panel";
+import { PreparationAlert } from "./preparation-alert";
 import { QuestionsPanel, type AnswerDrafts } from "./questions-panel";
 import { QualityPanel, ReadinessPanel } from "./readiness-panel";
+import { ResumePanel } from "./resume-panel";
 import { StatusBadge } from "./status-badge";
 import { SubmissionPanel } from "./submission-panel";
 
@@ -43,7 +46,7 @@ function Detail({ application: a }: { application: ApplicationDetail }) {
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight break-words">{a.job_title}</h1>
         <p className="font-medium">{a.company_name}</p>
-        <div>
+        <div role="group" aria-label="Application status">
           <StatusBadge status={a.status} />
         </div>
       </div>
@@ -52,7 +55,9 @@ function Detail({ application: a }: { application: ApplicationDetail }) {
           {a.duplicate_warning}
         </Alert>
       ) : null}
-      {a.status === "preparing" ? (
+      <ListingPanel application={a} />
+      <PreparationAlert application={a} />
+      {a.status === "preparing" && !a.preparation?.stale ? (
         <Alert tone="info" title="Preparing your application" live="polite">
           This page updates automatically.
         </Alert>

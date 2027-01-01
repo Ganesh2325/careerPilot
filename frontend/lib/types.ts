@@ -1191,7 +1191,8 @@ export type ApplicationAction =
   | "withdraw"
   | "mark_submitted"
   | "update_status"
-  | "delete";
+  | "delete"
+  | "relink";
 
 export interface ApplicationSummary {
   id: Uuid;
@@ -1285,6 +1286,8 @@ export interface ApplicationCheck {
   passed: boolean;
   severity: "block" | "warn";
   findings: string[];
+  /** Which part of the application the check belongs to. Absent on older server responses. */
+  document?: "resume" | "cover_letter" | "answers" | "job" | "application";
 }
 
 export interface ApplicationQuality {
@@ -1322,6 +1325,38 @@ export interface SubmissionAttempt {
   failure_message: string;
 }
 
+export type ListingState = "open" | "stale" | "closed" | "unavailable";
+
+export interface ListingCandidate {
+  job_id: Uuid;
+  title: string;
+  company_name: string;
+  location_text: string;
+  apply_url: string;
+}
+
+export interface ApplicationListing {
+  state: ListingState;
+  job_id: Uuid | null;
+  last_verified_at: IsoDateTime | null;
+  posted_at: IsoDateTime | null;
+  message: string;
+  candidates: ListingCandidate[];
+}
+
+export interface ApplicationApprovalState {
+  status: "none" | ApplicationApproval["status"];
+  approved_at: IsoDateTime | null;
+  expires_at: IsoDateTime | null;
+  reason: string;
+}
+
+export interface ApplicationPreparation {
+  stale: boolean;
+  attempts: number;
+  last_error: string;
+}
+
 export interface ApplicationDetail extends ApplicationSummary {
   user_notes: string;
   resume: { version_id: Uuid | null; generation_id: Uuid | null; filename: string | null } | null;
@@ -1344,6 +1379,9 @@ export interface ApplicationDetail extends ApplicationSummary {
   warnings: string[];
   allowed_actions: ApplicationAction[];
   review_checksum: string;
+  listing?: ApplicationListing;
+  approval_state?: ApplicationApprovalState;
+  preparation?: ApplicationPreparation;
 }
 
 export interface ApplicationMetrics {

@@ -40,6 +40,26 @@ the `review_checksum` on screen and is disabled while edits are unsaved; on `409
 is refetched. A question can be deleted in the UI when its `key` starts with `user_`. The board groups the
 current page (100 applications per page; the list shows 25). Pure logic is in `lib/applications.ts`.
 
+### Review before approval
+
+The detail page shows what is about to be approved, using the authenticated API only. No storage URL is
+linked or framed.
+
+- **Resume** (`resume-panel.tsx`). A generated resume is read from `GET resumes/generations/{id}/` and shown
+  with `ResumePaper`, its decision, profile version, and creation time. When it has an original document and
+  changes, a comparison and a read-only change list can be opened; edits happen in Resume Studio. An
+  uploaded resume shows the extracted text from `GET resumes/versions/{id}/`.
+- **Cover letter.** A formatted preview sits next to the editor and follows unsaved text.
+- **Quality checks** appear beside their `document` (resume, cover letter, answers); job and application
+  checks stay in "Quality checks". Without `document`, the check key decides.
+- **Approval** shows the status from `approval_state` (derived from `approvals` when absent), expiry, time
+  remaining, and "Documents changed since you approved". The summary of resume version, cover letter version,
+  and every answer sits directly above Approve.
+- **Listing and preparation.** A banner shows `listing.state`; replacement candidates appear when
+  `allowed_actions` has `relink` (`POST {id}/relink/`). A stale or failed `preparation` offers a retry.
+
+The pure logic is in `lib/application-review.ts`.
+
 ## Onboarding
 
 `/onboarding` is a nine-step wizard (`components/onboarding/`, `lib/onboarding.ts`). It reads
@@ -400,4 +420,7 @@ reverted changes, merged kinds, stable order, rephrase fallback, target labels),
 and the `max_tailored_resumes` range. Fixtures are in `tests/unit/resume-fixtures.ts`.
 
 React components are not unit-tested yet; adding a component test setup (for example Vitest with
-Testing Library) and Playwright end-to-end tests is the natural next step.
+Testing Library) is a natural next step.
+
+Browser tests live in `frontend/e2e/` (`npm run test:e2e`, Playwright, desktop and mobile Chromium). See
+`frontend/e2e/README.md`.

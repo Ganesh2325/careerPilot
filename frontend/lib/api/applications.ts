@@ -90,6 +90,9 @@ export const markSubmitted = (id: string, reference?: string) =>
 export const updateStatus = (id: string, status: ReportableStatus, note?: string) =>
   post(id, "status/", note ? { status, note } : { status });
 
+/** Only a listing the server verifies as the same job. 409 `listing_mismatch`. */
+export const relinkApplication = (id: string, jobId: string) => post(id, "relink/", { job_id: jobId });
+
 export function exportCoverLetter(id: string, format: ExportFormat): Promise<DownloadResult> {
   return api().download(path(id, "cover-letter/export/"), {
     query: { format },

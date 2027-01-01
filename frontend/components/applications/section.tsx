@@ -1,12 +1,13 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
+  const titleId = useId();
   return (
-    <Card>
+    <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle id={titleId}>{title}</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm">{children}</CardContent>
     </Card>

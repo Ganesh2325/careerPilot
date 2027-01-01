@@ -1,50 +1,11 @@
-"use client";
-
 import Link from "next/link";
-import { useState } from "react";
 
 import { READINESS_LABELS } from "@/lib/applications";
-import { downloadResumeVersion, exportGeneration } from "@/lib/api/resumes";
-import { saveDownload } from "@/lib/browser";
 import { formatDateTime, humanize } from "@/lib/format";
 import type { ApplicationDetail } from "@/lib/types";
 
 import { ExternalLink } from "../common/external-link";
-import { MutationError } from "../common/query-state";
-import { Button } from "../ui/button";
 import { Section, TextList } from "./section";
-
-function ResumeFile({ resume }: { resume: NonNullable<ApplicationDetail["resume"]> }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const { generation_id: generationId, version_id: versionId } = resume;
-
-  async function open() {
-    setPending(true);
-    setError(null);
-    try {
-      // A tailored resume is exported from its generation; otherwise the uploaded file is fetched.
-      if (generationId) saveDownload(await exportGeneration(generationId, "pdf"), "resume.pdf");
-      else if (versionId) saveDownload(await downloadResumeVersion(versionId), resume.filename ?? "resume");
-    } catch (caught) {
-      setError(caught);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <div className="grid justify-items-start gap-2">
-      <p className="break-all">{resume.filename ?? "Tailored resume"}</p>
-      {generationId || versionId ? (
-        <Button variant="outline" size="sm" loading={pending} onClick={open}>
-          Open resume file
-        </Button>
-      ) : null}
-      <MutationError error={error} title="Could not open the resume" />
-    </div>
-  );
-}
 
 export function SummaryPanel({ application: a }: { application: ApplicationDetail }) {
   return (
@@ -92,18 +53,6 @@ export function MatchPanel({ application: a }: { application: ApplicationDetail 
         </>
       ) : (
         <p className="text-muted-foreground">This job has not been evaluated.</p>
-      )}
-    </Section>
-  );
-}
-
-export function ResumePanel({ application: a }: { application: ApplicationDetail }) {
-  return (
-    <Section title="Resume">
-      {a.resume ? (
-        <ResumeFile resume={a.resume} />
-      ) : (
-        <p className="text-muted-foreground">No resume attached yet.</p>
       )}
     </Section>
   );

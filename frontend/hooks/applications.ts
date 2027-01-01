@@ -62,6 +62,7 @@ export type ApplicationCommand =
   | { type: "regenerate"; options: applications.CoverLetterOptions }
   | { type: "approve"; checksum: string }
   | { type: "revoke" }
+  | { type: "relink"; jobId: string }
   | { type: "reject"; reason?: string }
   | { type: "withdraw"; reason?: string }
   | { type: "markSubmitted"; reference?: string }
@@ -87,6 +88,8 @@ function run(id: string, command: ApplicationCommand): Promise<ApplicationDetail
       return applications.approveApplication(id, command.checksum);
     case "revoke":
       return applications.revokeApproval(id);
+    case "relink":
+      return applications.relinkApplication(id, command.jobId);
     case "reject":
       return applications.rejectApplication(id, command.reason);
     case "withdraw":
