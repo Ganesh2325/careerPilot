@@ -158,7 +158,9 @@ def request_reextraction(user: Any, version_id: Any) -> ResumeVersion:
 def run_extraction(version_id: Any) -> None:
     """Worker entry point. Idempotent: a completed or in-progress version is left alone."""
     with transaction.atomic():
-        version = ResumeVersion.objects.select_for_update().select_related("owner").filter(pk=version_id).first()
+        version = (
+            ResumeVersion.objects.select_for_update(of=("self",)).select_related("owner").filter(pk=version_id).first()
+        )
         if version is None or version.extraction_status in (ExtractionStatus.COMPLETED, ExtractionStatus.PROCESSING):
             return
         if version.kind == VersionKind.TAILORED:

@@ -351,7 +351,10 @@ def run_generation(generation_id: Any, *, toolbox: Any = None, llm_records: list
     """Worker entry point. Idempotent: only a pending generation is run."""
     with transaction.atomic():
         generation = (
-            ResumeGeneration.objects.select_for_update().select_related("owner", "job").filter(pk=generation_id).first()
+            ResumeGeneration.objects.select_for_update(of=("self",))
+            .select_related("owner", "job")
+            .filter(pk=generation_id)
+            .first()
         )
         if generation is None or generation.status != GenerationStatus.PENDING:
             return
@@ -515,7 +518,9 @@ def _lock_applications(generation_id: Any) -> None:
 
 def _editable(user: Any, generation_id: Any) -> ResumeGeneration:
     generation = get_generation(user, generation_id)
-    generation = ResumeGeneration.objects.select_for_update().select_related("owner", "job").get(pk=generation.pk)
+    generation = (
+        ResumeGeneration.objects.select_for_update(of=("self",)).select_related("owner", "job").get(pk=generation.pk)
+    )
     if generation.status not in (GenerationStatus.COMPLETED, GenerationStatus.BLOCKED):
         raise DomainError("not_completed", "This resume has not finished generating.", status_code=409)
     return generation
@@ -563,7 +568,11 @@ def accept_generation(user: Any, generation_id: Any) -> ResumeGeneration:
     with transaction.atomic():
         generation = get_generation(user, generation_id)
         _lock_applications(generation.pk)
-        generation = ResumeGeneration.objects.select_for_update().select_related("owner", "job").get(pk=generation.pk)
+        generation = (
+            ResumeGeneration.objects.select_for_update(of=("self",))
+            .select_related("owner", "job")
+            .get(pk=generation.pk)
+        )
         if generation.status not in (GenerationStatus.COMPLETED, GenerationStatus.BLOCKED):
             raise DomainError("not_completed", "This resume has not finished generating.", status_code=409)
         if generation.accepted_at and generation.saved_version_id:
