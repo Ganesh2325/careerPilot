@@ -28,17 +28,19 @@ __all__ = [
     "normalize_title",
 ]
 
-TRACKING_PARAMS = frozenset(
-    {"gh_src", "source", "src", "ref", "lever-source", "lever-origin", "gclid", "fbclid", "trk"}
-)
+TRACKING_PARAMS = frozenset({"gh_src", "lever-source", "lever-origin", "gclid", "fbclid", "trk"})
+# Usually tracking ("?ref=linkedin"), but some sites put the requisition number in them ("?ref=REQ-42").
+AMBIGUOUS_PARAMS = frozenset({"source", "src", "ref"})
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 PROBABLE_SAME_LOCATION_THRESHOLD = 0.8
 PROBABLE_ANY_LOCATION_THRESHOLD = 0.9
 
 
-def _is_tracking(name: str) -> bool:
+def _is_tracking(name: str, value: str) -> bool:
     key = name.lower()
+    if key in AMBIGUOUS_PARAMS:
+        return not (len(value) >= 4 and any(c.isdigit() for c in value))
     return key.startswith("utm_") or key in TRACKING_PARAMS
 
 
@@ -58,8 +60,10 @@ def canonicalize_url(url: str) -> str:
         return ""
     netloc = host if port is None or port == _DEFAULT_PORTS.get(scheme) else f"{host}:{port}"
     path = parts.path.rstrip("/")
-    query = sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not _is_tracking(k))
-    return urlunsplit((scheme, netloc, path, urlencode(query), ""))
+    query = sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not _is_tracking(k, v))
+    # Single-page career sites route by fragment ("#/jobs/42"); other fragments are page anchors.
+    fragment = parts.fragment if parts.fragment.startswith(("/", "!")) else ""
+    return urlunsplit((scheme, netloc, path, urlencode(query), fragment))
 
 
 _LEGAL_SUFFIXES: tuple[tuple[str, ...], ...] = (

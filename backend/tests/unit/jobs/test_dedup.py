@@ -205,3 +205,15 @@ def test_distinct_when_company_or_title_differ() -> None:
     assert classify_pair(a, _candidate(external_id="3", url="https://c.example/3", title="Java Developer")).kind == (
         DuplicateKind.DISTINCT
     )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("https://example.com/apply?ref=REQ-1001", "https://example.com/apply?ref=REQ-1002"),
+        ("https://example.com/apply?jobId=1", "https://example.com/apply?jobId=2"),
+        ("https://example.com/careers#/jobs/1", "https://example.com/careers#/jobs/2"),
+    ],
+)
+def test_canonicalize_url_keeps_what_identifies_a_requisition(first: str, second: str) -> None:
+    assert canonicalize_url(first) != canonicalize_url(second)
