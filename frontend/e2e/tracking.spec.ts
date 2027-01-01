@@ -40,7 +40,9 @@ test("filters", async ({ page }) => {
   await expect(second).toBeVisible();
 
   await filters.locator("summary").click();
-  await filters.getByRole("checkbox", { name: "Shortlisted" }).check();
+  const shortlisted = filters.getByRole("checkbox", { name: "Shortlisted" });
+  await shortlisted.click();
+  await expect(shortlisted).toBeChecked();
   await expect(page).toHaveURL(/status=shortlisted/);
   await expect(second).toHaveCount(0);
   await expect(first).toBeVisible();

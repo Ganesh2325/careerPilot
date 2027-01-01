@@ -76,9 +76,12 @@ function verificationLink(email: string): { uid: string; token: string } | null 
   } catch {
     return null;
   }
+  const marker = `To: ${email}`;
   for (const message of log.split(/^-{20,}\r?$/m)) {
-    if (!message.includes(`To: ${email}`)) continue;
-    const found = /verify-email\?uid=([^&\s]+)&token=([^\s"\\]+)/.exec(message);
+    const start = message.indexOf(marker);
+    if (start === -1) continue;
+    // Slice from "To: <email>" so prior Celery task logs in the same chunk are ignored.
+    const found = /verify-email\?uid=([^&\s]+)&token=([^\s"\\]+)/.exec(message.slice(start));
     if (found?.[1] && found[2]) return { uid: found[1], token: found[2] };
   }
   return null;
