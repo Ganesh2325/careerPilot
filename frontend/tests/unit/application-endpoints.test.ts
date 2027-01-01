@@ -19,6 +19,20 @@ afterEach(() => setApiClient(null));
 const ok: Handler = () => json(200, {});
 
 describe("application endpoints", () => {
+  it("records an earlier submission and a separate-vacancy decision", async () => {
+    const base = "/applications/a1/";
+    const { calls } = install({
+      [`POST ${base}mark-submitted/`]: ok,
+      [`POST ${base}confirm-separate/`]: ok,
+    });
+    await applications.markSubmitted("a1", "REF", true);
+    await applications.confirmSeparate("a1");
+    assert.deepEqual(
+      calls.map((call) => JSON.parse(String(call.body))),
+      [{ confirmation_reference: "REF", already_submitted: true }, {}],
+    );
+  });
+
   it("uses the contract's methods, paths and bodies", async () => {
     const base = "/applications/a1/";
     const { calls } = install({

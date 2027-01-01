@@ -5,9 +5,9 @@ import { preparationProblem } from "@/lib/application-review";
 import { can } from "@/lib/applications";
 import type { ApplicationDetail } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
+import { CommandError } from "./command-error";
 
 export function PreparationAlert({ application: a }: { application: ApplicationDetail }) {
   const command = useApplicationCommand(a.id);
@@ -37,7 +37,7 @@ export function PreparationAlert({ application: a }: { application: ApplicationD
           <p className="text-muted-foreground">Attempts so far: {problem.attempts}</p>
         ) : null}
       </Alert>
-      <MutationError error={command.error} title="Could not prepare the application" />
+      <CommandError error={command.error} title="Could not prepare the application" />
     </>
   );
 }

@@ -6,13 +6,13 @@ import { useApplicationCommand } from "@/hooks/applications";
 import { humanize } from "@/lib/format";
 import type { QuestionFieldType } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Field } from "../ui/field";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { CommandError } from "./command-error";
 
 const TYPES: readonly QuestionFieldType[] = [
   "text",
@@ -92,7 +92,7 @@ export function AddQuestionForm({ applicationId }: { applicationId: string }) {
           checked={required}
           onChange={(e) => setRequired(e.target.checked)}
         />
-        <MutationError error={command.error} title="Could not add the question" />
+        <CommandError error={command.error} title="Could not add the question" />
         <Button
           type="submit"
           size="sm"

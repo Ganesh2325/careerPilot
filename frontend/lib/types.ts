@@ -1192,7 +1192,9 @@ export type ApplicationAction =
   | "mark_submitted"
   | "update_status"
   | "delete"
-  | "relink";
+  | "relink"
+  | "confirm_separate"
+  | "report_past_submission";
 
 export interface ApplicationSummary {
   id: Uuid;
@@ -1323,6 +1325,25 @@ export interface SubmissionAttempt {
   attempted_at: IsoDateTime;
   confirmation_reference: string;
   failure_message: string;
+  /** Reported by the user after the fact. Absent from older responses. */
+  retrospective?: boolean;
+}
+
+export type DuplicateLevel = "none" | "possible" | "strong";
+
+export interface DuplicateMatch {
+  application_id: Uuid;
+  job_title: string;
+  company_name: string;
+  location_text: string;
+  status: string;
+  reason: string;
+}
+
+export interface ApplicationDuplicate {
+  level: DuplicateLevel;
+  message: string;
+  matches: DuplicateMatch[];
 }
 
 export type ListingState = "open" | "stale" | "closed" | "unavailable";
@@ -1382,6 +1403,7 @@ export interface ApplicationDetail extends ApplicationSummary {
   listing?: ApplicationListing;
   approval_state?: ApplicationApprovalState;
   preparation?: ApplicationPreparation;
+  duplicate?: ApplicationDuplicate;
 }
 
 export interface ApplicationMetrics {

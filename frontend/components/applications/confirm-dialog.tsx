@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 
-import { MutationError } from "../common/query-state";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Field } from "../ui/field";
 import { Textarea } from "../ui/textarea";
+import { CommandError } from "./command-error";
 
 export function ConfirmDialog({
   title,
@@ -48,7 +48,7 @@ export function ConfirmDialog({
       }
     >
       <div className="grid gap-3">
-        <MutationError error={error} title="That did not work" />
+        <CommandError error={error} title="That did not work" />
         {withReason ? (
           <Field label="Reason">
             {(c) => (

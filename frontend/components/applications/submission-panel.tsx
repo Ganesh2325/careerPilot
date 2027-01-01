@@ -6,16 +6,18 @@ import { useApplicationCommand } from "@/hooks/applications";
 import { APPLICATION_STATUS_LABELS, can, REPORTABLE_STATUSES } from "@/lib/applications";
 import type { ApplicationDetail, ReportableStatus } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Field } from "../ui/field";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
+import { CommandError } from "./command-error";
 import { Section } from "./section";
 
-function MarkSubmitted({ applicationId }: { applicationId: string }) {
-  const command = useApplicationCommand(applicationId);
+type Command = ReturnType<typeof useApplicationCommand>;
+
+function MarkSubmitted({ command }: { command: Command }) {
   const [reference, setReference] = useState("");
   return (
     <form
@@ -38,7 +40,67 @@ function MarkSubmitted({ applicationId }: { applicationId: string }) {
       <Button type="submit" className="justify-self-start" loading={command.isPending}>
         I submitted it on the employer site
       </Button>
-      <MutationError error={command.error} title="Could not record the submission" />
+    </form>
+  );
+}
+
+function PastSubmission({ command }: { command: Command }) {
+  const [open, setOpen] = useState(false);
+  const [reference, setReference] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+
+  if (!open) {
+    return (
+      <Button variant="outline" className="justify-self-start" onClick={() => setOpen(true)}>
+        I had already submitted this
+      </Button>
+    );
+  }
+  return (
+    <form
+      aria-label="Record an earlier submission"
+      className="grid gap-2 rounded-lg border border-border p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!confirmed) return;
+        command.mutate({
+          type: "markSubmitted",
+          reference: reference.trim() || undefined,
+          alreadySubmitted: true,
+        });
+      }}
+    >
+      <h3 className="font-medium">Record an earlier submission</h3>
+      <p>
+        Use this only to record something you did earlier on the employer&apos;s site. It is not approval to
+        submit now, and CareerPilot sends nothing to the employer.
+      </p>
+      <Field
+        label="Earlier confirmation reference"
+        hint="It counts as confirmed only with a confirmation reference. Without one, it is recorded as submission unconfirmed."
+      >
+        {(c) => <Input {...c} value={reference} onChange={(e) => setReference(e.target.value)} />}
+      </Field>
+      <Checkbox
+        label="I already submitted this application myself"
+        checked={confirmed}
+        onChange={(e) => setConfirmed(e.target.checked)}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!confirmed} loading={command.isPending}>
+          Record my earlier submission
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={command.isPending}
+          onClick={() => {
+            setOpen(false);
+            setConfirmed(false);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
     </form>
   );
 }
@@ -88,7 +150,7 @@ function StatusForm({ application }: { application: ApplicationDetail }) {
       >
         Update status
       </Button>
-      <MutationError error={command.error} title="Could not update the status" />
+      <CommandError error={command.error} title="Could not update the status" />
     </form>
   );
 }
@@ -96,8 +158,11 @@ function StatusForm({ application }: { application: ApplicationDetail }) {
 export function SubmissionPanel({ application }: { application: ApplicationDetail }) {
   const mark = can(application, "mark_submitted");
   const update = can(application, "update_status");
+  const past = can(application, "report_past_submission");
   const unconfirmed = application.status === "submission_unconfirmed";
-  if (!mark && !update && !unconfirmed) return null;
+  // Held here so that an error stays visible when a refetch removes the form that caused it.
+  const record = useApplicationCommand(application.id);
+  if (!mark && !update && !past && !unconfirmed && !record.error) return null;
   return (
     <Section title="Submission and progress">
       {unconfirmed ? (
@@ -105,7 +170,9 @@ export function SubmissionPanel({ application }: { application: ApplicationDetai
           You reported submitting this application, but no confirmation reference was recorded.
         </Alert>
       ) : null}
-      {mark ? <MarkSubmitted applicationId={application.id} /> : null}
+      {mark ? <MarkSubmitted command={record} /> : null}
+      {past ? <PastSubmission command={record} /> : null}
+      <CommandError error={record.error} title="Could not record the submission" />
       {update ? <StatusForm application={application} /> : null}
     </Section>
   );

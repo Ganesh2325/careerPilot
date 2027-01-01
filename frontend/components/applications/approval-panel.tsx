@@ -3,16 +3,17 @@
 import { useEffect, useState } from "react";
 
 import { useApplicationCommand } from "@/hooks/applications";
+import { endedApprovalTitle } from "@/lib/application-integrity";
 import { approvalSummary, approvalView } from "@/lib/application-review";
 import { can } from "@/lib/applications";
 import { isApiError } from "@/lib/api/errors";
 import { formatDateTime } from "@/lib/format";
 import type { ApplicationDetail } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { CommandError } from "./command-error";
 import { Section } from "./section";
 
 /** Current time, refreshed so that "time remaining" stays true while the page is open. */
@@ -79,7 +80,7 @@ export function ApprovalPanel({
         <p>The approval expired {formatDateTime(view.expiresAt)}. Review and approve again.</p>
       ) : null}
       {view.changed ? (
-        <Alert tone="warning" title="Documents changed since you approved">
+        <Alert tone="warning" title={endedApprovalTitle(view.reason)}>
           {view.reason || "Review the current versions and approve again."}
         </Alert>
       ) : view.reason && view.status !== "active" && view.status !== "none" ? (
@@ -100,7 +101,7 @@ export function ApprovalPanel({
           Nothing was approved. The latest version has been loaded. Review it, then approve again.
         </Alert>
       ) : (
-        <MutationError error={command.error} title="That did not work" />
+        <CommandError error={command.error} title="That did not work" />
       )}
       {can(a, "approve") ? (
         <>

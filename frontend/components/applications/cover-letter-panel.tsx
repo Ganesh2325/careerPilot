@@ -9,7 +9,6 @@ import { can } from "@/lib/applications";
 import { humanize } from "@/lib/format";
 import type { ApplicationDetail, CoverLetterLength, CoverLetterTone } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { ExportButtons } from "../resumes/export-buttons";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -17,6 +16,7 @@ import { Field } from "../ui/field";
 import { Select } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { CheckList } from "./check-list";
+import { CommandError } from "./command-error";
 import { Section, TextList } from "./section";
 
 const TONES: readonly CoverLetterTone[] = ["professional", "enthusiastic", "direct"];
@@ -153,7 +153,7 @@ export function CoverLetterPanel({
       ) : letter ? (
         <LetterPreview text={letter.text} />
       ) : null}
-      <MutationError error={command.error} title="Could not update the cover letter" />
+      <CommandError error={command.error} title="Could not update the cover letter" />
       {letter ? (
         <ExportButtons
           fetchFile={(format) => exportCoverLetter(application.id, format)}

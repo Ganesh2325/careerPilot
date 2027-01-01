@@ -65,7 +65,8 @@ export type ApplicationCommand =
   | { type: "relink"; jobId: string }
   | { type: "reject"; reason?: string }
   | { type: "withdraw"; reason?: string }
-  | { type: "markSubmitted"; reference?: string }
+  | { type: "markSubmitted"; reference?: string; alreadySubmitted?: boolean }
+  | { type: "confirmSeparate" }
   | { type: "status"; status: ReportableStatus; note?: string };
 
 function run(id: string, command: ApplicationCommand): Promise<ApplicationDetail> {
@@ -95,7 +96,9 @@ function run(id: string, command: ApplicationCommand): Promise<ApplicationDetail
     case "withdraw":
       return applications.withdrawApplication(id, command.reason);
     case "markSubmitted":
-      return applications.markSubmitted(id, command.reference);
+      return applications.markSubmitted(id, command.reference, command.alreadySubmitted);
+    case "confirmSeparate":
+      return applications.confirmSeparate(id);
     case "status":
       return applications.updateStatus(id, command.status, command.note);
   }

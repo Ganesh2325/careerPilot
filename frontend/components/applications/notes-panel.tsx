@@ -6,11 +6,11 @@ import { useApplicationCommand } from "@/hooks/applications";
 import { fromDateInput, toDateInput } from "@/lib/applications";
 import type { ApplicationDetail } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { Button } from "../ui/button";
 import { Field } from "../ui/field";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
+import { CommandError } from "./command-error";
 import { Section } from "./section";
 
 export function NotesPanel({ application: a }: { application: ApplicationDetail }) {
@@ -63,7 +63,7 @@ export function NotesPanel({ application: a }: { application: ApplicationDetail 
         >
           Save notes
         </Button>
-        <MutationError error={command.error} title="Could not save" />
+        <CommandError error={command.error} title="Could not save" />
       </form>
     </Section>
   );

@@ -8,14 +8,16 @@ import { buildAnswers, can } from "@/lib/applications";
 import { isApiError } from "@/lib/api/errors";
 import type { ApplicationDetail } from "@/lib/types";
 
-import { ErrorState, MutationError } from "../common/query-state";
+import { ErrorState } from "../common/query-state";
 import { Alert } from "../ui/alert";
 import { Button, buttonClasses } from "../ui/button";
 import { EmptyState } from "../ui/empty-state";
 import { SkeletonList } from "../ui/skeleton";
 import { ApprovalPanel } from "./approval-panel";
 import { CloseActions } from "./close-actions";
+import { CommandError } from "./command-error";
 import { CoverLetterPanel } from "./cover-letter-panel";
+import { DuplicatePanel } from "./duplicate-panel";
 import { HistoryPanel } from "./history-panel";
 import { ListingPanel } from "./listing-panel";
 import { NotesPanel } from "./notes-panel";
@@ -50,11 +52,7 @@ function Detail({ application: a }: { application: ApplicationDetail }) {
           <StatusBadge status={a.status} />
         </div>
       </div>
-      {a.duplicate_warning ? (
-        <Alert tone="warning" title="Possible duplicate">
-          {a.duplicate_warning}
-        </Alert>
-      ) : null}
+      <DuplicatePanel application={a} />
       <ListingPanel application={a} />
       <PreparationAlert application={a} />
       {a.status === "preparing" && !a.preparation?.stale ? (
@@ -70,7 +68,7 @@ function Detail({ application: a }: { application: ApplicationDetail }) {
         ) : null}
         <CloseActions application={a} />
       </div>
-      <MutationError error={prepare.error} title="Could not prepare the application" />
+      <CommandError error={prepare.error} title="Could not prepare the application" />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid content-start gap-4">
           <ResumePanel application={a} />

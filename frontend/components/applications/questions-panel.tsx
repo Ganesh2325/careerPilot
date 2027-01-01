@@ -7,10 +7,10 @@ import { checksFor } from "@/lib/application-review";
 import { buildAnswers, can, type AnswerDraft } from "@/lib/applications";
 import type { ApplicationDetail } from "@/lib/types";
 
-import { MutationError } from "../common/query-state";
 import { Button } from "../ui/button";
 import { AddQuestionForm } from "./add-question-form";
 import { CheckList } from "./check-list";
+import { CommandError } from "./command-error";
 import { QuestionField } from "./question-field";
 import { Section } from "./section";
 
@@ -86,8 +86,8 @@ export function QuestionsPanel({
           </Button>
         ) : null}
       </form>
-      <MutationError error={save.error} title="Could not save your answers" />
-      <MutationError error={remove.error} title="Could not delete the question" />
+      <CommandError error={save.error} title="Could not save your answers" />
+      <CommandError error={remove.error} title="Could not delete the question" />
       {editable ? <AddQuestionForm applicationId={application.id} /> : null}
     </Section>
   );

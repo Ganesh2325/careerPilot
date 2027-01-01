@@ -7,9 +7,9 @@ import { formatDateTime } from "@/lib/format";
 import type { ApplicationDetail } from "@/lib/types";
 
 import { ExternalLink } from "../common/external-link";
-import { MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
+import { CommandError } from "./command-error";
 
 export function ListingPanel({ application: a }: { application: ApplicationDetail }) {
   const command = useApplicationCommand(a.id);
@@ -70,7 +70,7 @@ export function ListingPanel({ application: a }: { application: ApplicationDetai
           ) : (
             <p className="text-muted-foreground">No verified replacement was found.</p>
           )}
-          <MutationError error={command.error} title="Could not change the listing" />
+          <CommandError error={command.error} title="Could not change the listing" />
         </div>
       ) : null}
     </section>

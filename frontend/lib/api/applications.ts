@@ -1,4 +1,5 @@
 // /api/v1/applications/*
+import { markSubmittedBody } from "../application-integrity.ts";
 import type {
   AnswerInput,
   ApplicationDetail,
@@ -83,8 +84,15 @@ export const rejectApplication = (id: string, reason?: string) =>
 export const withdrawApplication = (id: string, reason?: string) =>
   post(id, "withdraw/", reason ? { reason } : {});
 
-export const markSubmitted = (id: string, reference?: string) =>
-  post(id, "mark-submitted/", reference ? { confirmation_reference: reference } : {});
+/**
+ * `alreadySubmitted` records a submission made earlier, when no approval is active.
+ * 409 `approval_required`.
+ */
+export const markSubmitted = (id: string, reference?: string, alreadySubmitted?: boolean) =>
+  post(id, "mark-submitted/", markSubmittedBody(reference, alreadySubmitted));
+
+/** The user's decision that a possible duplicate is a different vacancy. */
+export const confirmSeparate = (id: string) => post(id, "confirm-separate/", {});
 
 /** 409 `invalid_transition`. */
 export const updateStatus = (id: string, status: ReportableStatus, note?: string) =>

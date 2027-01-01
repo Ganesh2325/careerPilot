@@ -57,6 +57,11 @@ export function HistoryPanel({ application: a }: { application: ApplicationDetai
                 {attempt.confirmation_reference ? ` · Reference ${attempt.confirmation_reference}` : ""}
                 {attempt.failure_message ? ` · ${attempt.failure_message}` : ""}
               </p>
+              {attempt.retrospective ? (
+                <p className="text-muted-foreground">
+                  Reported after the fact: you recorded a submission you had made earlier.
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>
