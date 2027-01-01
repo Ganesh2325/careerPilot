@@ -23,7 +23,6 @@ describe("navigation", () => {
     assert.equal(NAV_ITEMS.length, 12);
     const unbuilt = Object.fromEntries(NAV_ITEMS.filter((i) => i.soon).map((i) => [i.label, i.soon]));
     assert.deepEqual(Object.keys(unbuilt), [
-      "My Applications",
       "Company Intelligence",
       "Recruiter Outreach",
       "Interview Preparation",

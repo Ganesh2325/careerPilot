@@ -14,14 +14,31 @@ for all server state, and Tailwind CSS 4. Setup and scripts are in `frontend/REA
 | `components/<area>/` | Screen components. Route files stay thin: they export `metadata` and render one component.                                                                                                                                           |
 | `hooks/`             | TanStack Query hooks per API area, with the cache invalidation for each mutation.                                                                                                                                                    |
 | `lib/`               | Framework-free modules (no React, no Next.js). Relative imports use explicit `.ts` extensions so Node can run them directly for tests.                                                                                               |
-| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for the agents; tailoring is in `resumes.ts`).                                |
+| `lib/api/`           | `client.ts` (fetch wrapper), `errors.ts`, `token-store.ts`, `instance.ts`, and one module per API area with one function per endpoint (`agent.ts` for the agents; tailoring is in `resumes.ts`).                                     |
 | `lib/types.ts`       | Shared API types, mirroring the backend serializers.                                                                                                                                                                                 |
 | `lib/query-keys.ts`  | Every query key.                                                                                                                                                                                                                     |
 | `tests/unit/`        | `node:test` suites for `lib/`.                                                                                                                                                                                                       |
 
-Screens for features that are not built yet (My Applications, Company Intelligence, Recruiter Outreach, Interview
+Screens for features that are not built yet (Company Intelligence, Recruiter Outreach, Interview
 Preparation) render the shared `ComingSoon` component, which explains what the screen will do. They
 contain no data and no actions.
+
+## Application screens
+
+| Screen                          | Endpoints (under `applications/`)                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `/applications`                 | `GET ""` (filters and page), `GET metrics/`, `GET jobs/sources/`                               |
+| `/applications/[id]`            | `GET {id}/` (every 2 s while `preparing`), `PATCH {id}/`, `DELETE {id}/`                       |
+| Prepare, answers, questions     | `POST {id}/prepare/`, `POST {id}/answers/`, `POST`/`DELETE {id}/questions/`                    |
+| Cover letter                    | `POST {id}/cover-letter/`, `GET {id}/cover-letter/export/?format=pdf\|docx`                    |
+| Resume file                     | `GET resumes/generations/{id}/export/?format=pdf` or `GET resumes/versions/{id}/file/`         |
+| Approval and progress           | `POST {id}/approve/`, `revoke-approval/`, `reject/`, `withdraw/`, `mark-submitted/`, `status/` |
+| Job card and job detail buttons | `POST ""` then navigate to the detail page                                                     |
+
+Actions appear only when listed in `allowed_actions`, and nothing is updated optimistically. Approve sends
+the `review_checksum` on screen and is disabled while edits are unsaved; on `409 review_changed` the detail
+is refetched. A question can be deleted in the UI when its `key` starts with `user_`. The board groups the
+current page (100 applications per page; the list shows 25). Pure logic is in `lib/applications.ts`.
 
 ## Onboarding
 
@@ -83,7 +100,7 @@ shown as percentages whether the server sends fractions or 0–100 (`componentSc
 
 | Route                            | Component                                     | Endpoints                                                                                                                                                                                                                                        |
 | -------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/resumes?tab=uploads` (default) | `components/resumes/uploads-tab.tsx`          | Resume upload endpoints; `GET resumes/versions/{id}/` also resolves `?version=<id>` to its resume                                                                                                                                               |
+| `/resumes?tab=uploads` (default) | `components/resumes/uploads-tab.tsx`          | Resume upload endpoints; `GET resumes/versions/{id}/` also resolves `?version=<id>` to its resume                                                                                                                                                |
 | `/resumes?tab=master`            | `components/resumes/master-resume-tab.tsx`    | `GET resumes/document/` (422 `no_verified_facts` = empty state), `GET resumes/document/export/?format=pdf\|docx`                                                                                                                                 |
 | `/resumes?tab=tailored`          | `components/resumes/tailored-tab.tsx`         | `GET resumes/generations/?status=&accepted=&page=`                                                                                                                                                                                               |
 | `/resumes/tailor/[id]`           | `components/resumes/generation-view.tsx`      | `GET resumes/generations/{id}/` (polled), `POST resumes/tailor/` (regenerate, `force: true`), `POST .../changes/{change_id}/revert/` and `/restore/`, `POST .../accept/`, `GET .../export/?format=pdf\|docx`, `DELETE resumes/generations/{id}/` |

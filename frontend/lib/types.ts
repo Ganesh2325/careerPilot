@@ -1158,3 +1158,219 @@ export interface WorkflowListQuery {
   page?: number;
   status?: WorkflowStatus;
 }
+
+// ----------------------------------------------------------------------------- applications
+
+export const APPLICATION_STATUSES = [
+  "shortlisted",
+  "preparing",
+  "prepared",
+  "awaiting_approval",
+  "approved",
+  "submission_in_progress",
+  "submission_unconfirmed",
+  "submitted",
+  "application_received",
+  "assessment",
+  "interview_scheduled",
+  "interview_completed",
+  "offer_received",
+  "rejected",
+  "withdrawn",
+  "failed",
+] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+export type ApplicationReadiness = "not_prepared" | "needs_input" | "blocked" | "ready_for_review";
+export type ApplicationAction =
+  | "prepare"
+  | "edit_answers"
+  | "edit_cover_letter"
+  | "approve"
+  | "revoke_approval"
+  | "reject"
+  | "withdraw"
+  | "mark_submitted"
+  | "update_status"
+  | "delete";
+
+export interface ApplicationSummary {
+  id: Uuid;
+  reference: string;
+  job_id: Uuid | null;
+  job_title: string;
+  company_name: string;
+  location_text: string;
+  status: ApplicationStatus;
+  application_url: string;
+  source: string;
+  match_score: number | null;
+  readiness: ApplicationReadiness;
+  duplicate_warning: string | null;
+  next_followup_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+  submitted_at: IsoDateTime | null;
+}
+
+export type QuestionFieldType =
+  | "text"
+  | "email"
+  | "phone"
+  | "url"
+  | "textarea"
+  | "select"
+  | "checkbox"
+  | "radio"
+  | "file"
+  | "number"
+  | "date";
+
+export type AnswerClassification =
+  | "verified_profile_value"
+  | "user_confirmed_value"
+  | "requires_user_input"
+  | "sensitive_confirmation_required"
+  | "unsupported_field"
+  | "optional_unanswered";
+
+export interface ApplicationQuestion {
+  id: Uuid;
+  key: string;
+  label: string;
+  field_type: QuestionFieldType;
+  required: boolean;
+  sensitive: boolean;
+  options: string[];
+  order: number;
+  answer: {
+    text: string;
+    source: "verified_profile" | "user" | "none";
+    classification: AnswerClassification;
+    requires_confirmation: boolean;
+    confirmed_at: IsoDateTime | null;
+    verified_fact_ids: Uuid[];
+  };
+}
+
+export interface ApplicationDocument {
+  id: Uuid;
+  type: "resume" | "cover_letter";
+  version: number;
+  status: "draft" | "approved";
+  checksum: string;
+  resume_version_id: Uuid | null;
+  generation_id: Uuid | null;
+  created_at: IsoDateTime;
+  approved_at: IsoDateTime | null;
+}
+
+export type CoverLetterTone = "professional" | "enthusiastic" | "direct";
+export type CoverLetterLength = "short" | "standard";
+
+export interface CoverLetter {
+  id: Uuid;
+  version: number;
+  text: string;
+  tone: CoverLetterTone;
+  length: CoverLetterLength;
+  source: "template" | "llm" | "user";
+  quality_passed: boolean;
+  findings: string[];
+  created_at: IsoDateTime;
+}
+
+export interface ApplicationCheck {
+  key: string;
+  label: string;
+  passed: boolean;
+  severity: "block" | "warn";
+  findings: string[];
+}
+
+export interface ApplicationQuality {
+  passed: boolean;
+  blocking_findings: string[];
+  warnings: string[];
+  checks: ApplicationCheck[];
+  validated_at: IsoDateTime;
+}
+
+export interface ApplicationApproval {
+  id: Uuid;
+  status: "active" | "revoked" | "expired" | "invalidated" | "used";
+  approved_at: IsoDateTime;
+  expires_at: IsoDateTime;
+  revoked_at: IsoDateTime | null;
+  document_versions: string[];
+}
+
+export interface ApplicationHistory {
+  previous_status: string | null;
+  new_status: string;
+  change_source: "user" | "agent" | "system";
+  reason: string;
+  created_at: IsoDateTime;
+}
+
+export interface SubmissionAttempt {
+  id: Uuid;
+  attempt_number: number;
+  channel: string;
+  status: string;
+  attempted_at: IsoDateTime;
+  confirmation_reference: string;
+  failure_message: string;
+}
+
+export interface ApplicationDetail extends ApplicationSummary {
+  user_notes: string;
+  resume: { version_id: Uuid | null; generation_id: Uuid | null; filename: string | null } | null;
+  match: {
+    score: number;
+    category: string;
+    reasons_for: string[];
+    reasons_against: string[];
+    missing_required_skills: string[];
+  } | null;
+  questions: ApplicationQuestion[];
+  documents: ApplicationDocument[];
+  cover_letter: CoverLetter | null;
+  quality: ApplicationQuality | null;
+  approvals: ApplicationApproval[];
+  history: ApplicationHistory[];
+  submission_attempts: SubmissionAttempt[];
+  missing_fields: string[];
+  blockers: string[];
+  warnings: string[];
+  allowed_actions: ApplicationAction[];
+  review_checksum: string;
+}
+
+export interface ApplicationMetrics {
+  counts: Partial<Record<ApplicationStatus, number>>;
+  total: number;
+}
+
+export interface NewQuestionInput {
+  label: string;
+  field_type: QuestionFieldType;
+  required: boolean;
+  options?: string[];
+}
+
+export interface AnswerInput {
+  question_id: Uuid;
+  text: string;
+  confirm: boolean;
+}
+
+export type ReportableStatus = Extract<
+  ApplicationStatus,
+  | "application_received"
+  | "assessment"
+  | "interview_scheduled"
+  | "interview_completed"
+  | "offer_received"
+  | "rejected"
+  | "submitted"
+>;

@@ -36,6 +36,11 @@ const PIPELINE_LABELS: Record<string, string> = {
   upcoming_follow_ups: "Upcoming follow-ups",
 };
 
+const PIPELINE_LINKS: Record<string, string> = {
+  awaiting_approval: "/applications?status=awaiting_approval",
+  submitted: "/applications?status=submitted",
+};
+
 const EXPERIENCE_LABELS: Record<string, string> = {
   fresher: "Fresher",
   early_career: "Early career",
@@ -167,7 +172,17 @@ function PipelineCard({ data }: { data: DashboardSummary }) {
               </dt>
               <dd className="mt-1">
                 {metric.tracked && metric.value !== null ? (
-                  <span className="text-xl font-semibold tabular-nums">{metric.value}</span>
+                  PIPELINE_LINKS[key] ? (
+                    <Link
+                      href={PIPELINE_LINKS[key]}
+                      aria-label={`${metric.value}: view ${PIPELINE_LABELS[key]} applications`}
+                      className="text-xl font-semibold text-primary tabular-nums underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {metric.value}
+                    </Link>
+                  ) : (
+                    <span className="text-xl font-semibold tabular-nums">{metric.value}</span>
+                  )
                 ) : (
                   <span className="text-sm text-muted-foreground">Not tracked yet</span>
                 )}
