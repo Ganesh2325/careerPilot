@@ -83,6 +83,7 @@ class ReasonSerializer(serializers.Serializer):
 
 class MarkSubmittedSerializer(serializers.Serializer):
     confirmation_reference = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+    already_submitted = serializers.BooleanField(required=False, default=False)
 
 
 class StatusSerializer(serializers.Serializer):
@@ -262,7 +263,14 @@ class MarkSubmittedView(ActionView):
     serializer_class = MarkSubmittedSerializer
 
     def perform(self, user: Any, application_id: Any, data: dict[str, Any]) -> None:
-        services.mark_submitted(user, application_id, data["confirmation_reference"])
+        services.mark_submitted(
+            user, application_id, data["confirmation_reference"], already_submitted=data["already_submitted"]
+        )
+
+
+class ConfirmSeparateView(ActionView):
+    def perform(self, user: Any, application_id: Any, data: dict[str, Any]) -> None:
+        services.confirm_separate(user, application_id)
 
 
 class StatusView(ActionView):

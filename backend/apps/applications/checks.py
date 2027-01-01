@@ -10,7 +10,7 @@ from django.utils import timezone
 from ai.matching.preferences import verdict
 from apps.agents.agents.common import candidate_from, job_from, utc_date
 from apps.agents.tools import ToolBox, listing_dict
-from apps.jobs.models import ListingStatus, UserState
+from apps.jobs.models import JobListing, ListingStatus, UserState
 from apps.resumes import generation as resume_service
 from apps.resumes.models import GenerationStatus
 
@@ -122,9 +122,9 @@ def _duplicate(application: Any) -> tuple[list[str], list[str]]:
     return [], [found.warning] if found.warning else []
 
 
-def criteria_from_preferences(user: Any) -> dict[str, Any]:
-    """Hard-filter criteria from the active search profile (a workflow stores its own merged copy)."""
-    profile = facts.search_profile_for(user)
+def criteria_from_preferences(user: Any, search_profile_id: Any = None) -> dict[str, Any]:
+    """Hard-filter criteria from the saved search profile: the given one, otherwise the active default."""
+    profile = facts.search_profile_for(user, search_profile_id)
     box = ToolBox(user=user, workflow=None, granted={"preferences.read"})
     prefs = box.call("preferences.read", search_profile_id=str(profile.pk) if profile else None)
     data = prefs["search_profile"] or {}
@@ -141,19 +141,60 @@ def criteria_from_preferences(user: Any) -> dict[str, Any]:
     return criteria
 
 
+def explicit_request(intent: dict[str, Any] | None, merged: dict[str, Any] | None) -> dict[str, Any]:
+    """The hard-filter values the user's request itself stated. Values it took from saved preferences are
+    left out, so that later changes to those preferences apply."""
+    intent = intent or {}
+    keys = (
+        "locations", "work_modes", "experience_levels", "freshness_days", "required_skills",
+        "preferred_skills", "company_exclude",
+    )  # fmt: skip
+    stated = {k: intent[k] for k in keys if intent.get(k)}
+    if "work_modes" in stated:
+        stated["work_modes_are_priority"] = bool((merged or {}).get("work_modes_are_priority"))
+    return stated
+
+
+def current_criteria(application: Any) -> dict[str, Any]:
+    """The latest saved preferences, overlaid with what the creating request stated."""
+    workflow = application.workflow
+    criteria = criteria_from_preferences(application.owner, workflow.search_profile_id if workflow else None)
+    stated = dict((application.criteria_snapshot or {}).get("request") or {})
+    excluded = {*(criteria.get("company_exclude") or []), *(stated.pop("company_exclude", None) or [])}
+    criteria.update(stated)
+    criteria["company_exclude"] = sorted(excluded)
+    return criteria
+
+
 def _preferences(application: Any, now: datetime) -> tuple[list[str], list[str]]:
     job = application.job
     if job is None:
         return [], []
-    user = application.owner
-    current = criteria_from_preferences(user)
-    criteria = dict(application.criteria_snapshot or current)
-    excluded = {*(criteria.get("company_exclude") or []), *(current.get("company_exclude") or [])}
-    criteria["company_exclude"] = sorted(excluded)
-    box = ToolBox(user=user, workflow=None, granted={"profile.read_verified"})
-    candidate = candidate_from(box.call("profile.read_verified"), criteria)
+    box = ToolBox(user=application.owner, workflow=None, granted={"profile.read_verified"})
+    candidate = candidate_from(box.call("profile.read_verified"), current_criteria(application))
     found = verdict(job_from(listing_dict(job, now)), candidate, today=utc_date(now))
     return ([found.reason] if found.reason else []), list(found.warnings)
+
+
+def lock_job(application: Any) -> None:
+    """Hold the listing until the transaction ends, so it cannot close while an approval is decided.
+    Call after locking the application row."""
+    if application.job_id is not None:
+        rows = JobListing.objects.for_user(application.owner).select_for_update(no_key=True)
+        application.job = rows.filter(pk=application.job_id).first()
+
+
+def job_blockers(application: Any, now: datetime | None = None) -> list[tuple[str, str]]:
+    """(reason code, message) for every rule about the job that blocks a future submission. The same
+    functions as ``run``; warnings are not included."""
+    now = now or timezone.now()
+    job = application.job
+    code = "job_unavailable" if job is None else "job_closed" if job.status == ListingStatus.CLOSED else "job_rejected"
+    return [
+        *((code, message) for message in _job(application)[0]),
+        *(("duplicate", message) for message in _duplicate(application)[0]),
+        *(("preferences", message) for message in _preferences(application, now)[0]),
+    ]
 
 
 def run(application: Any, *, now: datetime | None = None) -> dict[str, Any]:

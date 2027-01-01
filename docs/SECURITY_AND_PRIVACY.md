@@ -110,6 +110,8 @@ flowchart LR
 - Approval is an owner-only API call bound to a checksum of the resume, cover letter, and answers. It expires (`APPLICATION_APPROVAL_TTL_DAYS`, default 7), can be revoked, and is invalidated by any change. Agents have no tool for it.
 - Sensitive answers (work authorization, sponsorship, citizenship, disability, demographics, criminal history, declarations, salary, availability) come only from the user's own preferences or input and must be confirmed per application. Detection of user-added questions is label-based.
 - The cover letter prompt contains verified facts other than contact details and salary or eligibility preferences.
+- An approval is revalidated against the job rules under the application and listing row locks (see [api-reference.md](api-reference.md#approval-validity)). A report of a submission already made is recorded as `retrospective` and never claims CareerPilot submitted.
+- Events are written to the `careerpilot.events` logger and the audit log with the request id: `applications.approval_expired` and `approval_invalidated` (reason code), `listing_unavailable` (when it ends an approval or a preparation recovery), `suspected_duplicate`, `preparation_failed_repeatedly`, `submission_unreconcilable`, and `concurrency.conflict`. They carry ids and codes only. Application preparation failures log the exception type, not its text. Other unhandled API errors still log a traceback, which could quote input values.
 - Application data is in the export and is removed with the account.
 
 ## 9. Privacy

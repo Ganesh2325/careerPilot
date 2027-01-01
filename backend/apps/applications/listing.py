@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from apps.agents.presenters import iso
 from apps.audit.services import record
+from apps.core.db import retry_on_conflict
 from apps.core.exceptions import DomainError
 from apps.jobs.dedup import canonicalize_url, extract_ats_id, normalize_company, normalize_title
 from apps.jobs.models import JobListing, ListingStatus
@@ -76,9 +77,9 @@ def _possible(application: JobApplication) -> list[JobListing]:
 
 
 def _taken(application: JobApplication, job: JobListing) -> bool:
-    """Another active application already uses this listing."""
-    others = JobApplication.objects.for_user(application.owner).filter(job=job).exclude(pk=application.pk)
-    return others.exclude(status__in=state.INACTIVE).exists()
+    """Another active application already uses this listing, or is for the same vacancy."""
+    identity = duplicates.identity_of(job)
+    return duplicates.active_strong(application.owner, identity, exclude=application.pk) is not None
 
 
 def _replacements(application: JobApplication) -> tuple[list[JobListing], bool]:
@@ -132,7 +133,13 @@ def _link(application: JobApplication, job: JobListing, *, source: str, reason: 
     """Point a locked, not yet submitted application at ``job``. An approval no longer applies."""
     approval = services.active_approval(application)
     if approval is not None:
-        services.close_approval(application, approval, ApprovalStatus.INVALIDATED, reason="The listing was relinked.")
+        services.close_approval(
+            application,
+            approval,
+            ApprovalStatus.INVALIDATED,
+            reason="The listing was relinked.",
+            reason_code="relinked",
+        )
         application.approved_at = None
     application.job = job
     if application.status == state.PREPARING:
@@ -145,8 +152,10 @@ def _link(application: JobApplication, job: JobListing, *, source: str, reason: 
     record("applications.relinked", actor=application.owner, target=application, job=str(job.pk), why=reason)
 
 
+@retry_on_conflict
 def relink(user: Any, application_id: Any, job_id: Any) -> JobApplication:
     with transaction.atomic():
+        services.lock_owner(user)
         application = services.get_application(user, application_id, lock=True)
         if application.status not in RELINKABLE:
             raise DomainError("invalid_transition", "This application cannot be relinked.", status_code=409)

@@ -616,13 +616,15 @@ def resolve_duplicate(user: Any, listing_id: Any, *, other_id: Any, decision: st
         rec.decision = DuplicateDecision.NOT_DUPLICATE
         rec.save(update_fields=["decision", "updated_at"])
     else:
+        from apps.applications import services as application_services
+
+        application_services.lock_applications_for_jobs(user, (listing.pk, other.pk))
         # Keep this record (pointing at the kept listing) as the trail; drop other pending pairs of the removed one.
         JobDeduplicationRecord.objects.filter(Q(listing=other) | Q(other_listing=other)).exclude(pk=rec.pk).delete()
         rec.listing, rec.other_listing, rec.decision = listing, other, DuplicateDecision.DUPLICATE
         rec.save(update_fields=["listing", "other_listing", "decision", "updated_at"])
         _merge_into(listing, other)
         from apps.applications import listing as application_listing
-        from apps.applications import services as application_services
 
         moved = application_listing.relink_merged(user, listing, other)
         other.delete()

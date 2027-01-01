@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from celery import shared_task
 
-from . import preparation
+from . import preparation, services
 
 
 @shared_task(ignore_result=True, soft_time_limit=120, time_limit=150)
@@ -15,3 +15,9 @@ def prepare_application(
 @shared_task(ignore_result=True)
 def recover_stale_preparations() -> int:
     return preparation.recover_stale()
+
+
+@shared_task(ignore_result=True)
+def revalidate_approvals() -> int:
+    """So that an approval ends when its job closes or ages out, without anyone opening it."""
+    return services.sync_approvals()

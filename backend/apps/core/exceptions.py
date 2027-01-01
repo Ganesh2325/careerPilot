@@ -6,11 +6,13 @@ import logging
 from typing import Any
 
 from django.conf import settings
-from django.db import OperationalError
+from django.db import IntegrityError, OperationalError
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
+
+from .db import is_transient
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +45,26 @@ def _server_error(exc: Exception, context: dict[str, Any]) -> Response:
     return Response({"error": {"code": code, "message": message, "details": None}}, status=status_code)
 
 
+CONFLICT_MESSAGE = "This was changed at the same time by something else. Reload and try again."
+
+
+def _report_conflict(context: dict[str, Any], kind: str) -> None:
+    from apps.audit.services import observe
+
+    request = context.get("request")
+    try:
+        observe("concurrency.conflict", actor=getattr(request, "user", None), kind=kind)
+    except Exception:  # reporting must not replace the answer
+        logger.warning("Could not record a concurrency conflict")
+
+
 def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
+    if isinstance(exc, IntegrityError) or is_transient(exc):
+        # The exception text can quote row values, so only its type is reported.
+        _report_conflict(context, type(exc).__name__)
+        exc = DomainError("conflict", CONFLICT_MESSAGE, status_code=409)
+    elif isinstance(exc, DomainError) and exc.error_code == "conflict":
+        _report_conflict(context, "stale_write")
     response = exception_handler(exc, context)
     if response is None:
         return _server_error(exc, context)

@@ -83,11 +83,13 @@ class TransitionError(ValueError):
     pass
 
 
-def check_transition(current: str, new: str, *, evidence: str = "") -> None:
+def check_transition(current: str, new: str, *, evidence: str = "", retrospective: bool = False) -> None:
     """Raise ``TransitionError`` unless ``current -> new`` is allowed."""
     if current not in TRANSITIONS or new not in TRANSITIONS:
         raise TransitionError("Unknown application status.")
-    if new not in TRANSITIONS[current]:
+    # A submission the user already made can be recorded from any status before submission.
+    reported = retrospective and current in PRE_SUBMISSION and new in (SUBMITTED, SUBMISSION_UNCONFIRMED)
+    if new not in TRANSITIONS[current] and not reported:
         raise TransitionError(f"An application cannot go from {current} to {new}.")
     if new == SUBMITTED and not evidence.strip():
         raise TransitionError("Marking an application as submitted needs a confirmation reference.")

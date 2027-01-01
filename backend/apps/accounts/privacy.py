@@ -49,6 +49,7 @@ def collect_user_data(user: User) -> dict[str, Any]:
         ApplicationAnswer,
         ApplicationApproval,
         ApplicationDocument,
+        ApplicationDuplicateDecision,
         ApplicationQuestion,
         ApplicationStatusHistory,
         ApplicationSubmissionAttempt,
@@ -104,6 +105,7 @@ def collect_user_data(user: User) -> dict[str, Any]:
                 ("application_answers", ApplicationAnswer),
                 ("application_approvals", ApplicationApproval),
                 ("application_submission_attempts", ApplicationSubmissionAttempt),
+                ("application_duplicate_decisions", ApplicationDuplicateDecision),
                 ("application_status_history", ApplicationStatusHistory),
                 ("cover_letters", CoverLetter),
             )

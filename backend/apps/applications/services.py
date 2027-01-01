@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,7 +23,8 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status as http_status
 
-from apps.audit.services import record
+from apps.audit.services import observe, record
+from apps.core.db import retry_on_conflict
 from apps.core.exceptions import DomainError
 from apps.jobs.models import JobListing, ListingStatus
 from apps.jobs.services import latest_match
@@ -34,7 +36,9 @@ from .models import (
     ApplicationAnswer,
     ApplicationApproval,
     ApplicationDocument,
+    ApplicationDuplicateDecision,
     ApplicationQuestion,
+    ApplicationSubmissionAttempt,
     ApprovalStatus,
     CoverLetter,
     DocumentType,
@@ -42,6 +46,8 @@ from .models import (
     Readiness,
 )
 from .questions import USER_KEY_PREFIX, is_sensitive
+
+logger = logging.getLogger(__name__)
 
 MAX_QUESTIONS = 50
 USER_SOURCE, SYSTEM_SOURCE, AGENT_SOURCE = "user", "system", "agent"
@@ -68,7 +74,14 @@ def get_application(user: Any, application_id: Any, *, lock: bool = False) -> Jo
 def lock_applications_using(*, generation_id: Any = None, resume_id: Any = None) -> None:
     """Resume edits take the same row lock as approval. Call inside the editing transaction."""
     query = Q(resume_generation_id=generation_id) if generation_id else Q(resume_version__resume_id=resume_id)
-    list(JobApplication.objects.filter(query).select_for_update(of=("self",)).values_list("pk", flat=True))
+    rows = JobApplication.objects.filter(query).select_for_update(of=("self",)).order_by("pk")
+    list(rows.values_list("pk", flat=True))
+
+
+def lock_applications_for_jobs(user: Any, job_ids: Any) -> None:
+    """Before listings are changed in a merge: application rows are always locked before listing rows."""
+    rows = JobApplication.objects.for_user(user).filter(job_id__in=job_ids).select_for_update(of=("self",))
+    list(rows.order_by("pk").values_list("pk", flat=True))
 
 
 change_status = transitions.transition
@@ -81,6 +94,14 @@ def _reference() -> str:
     return f"APP-{secrets.token_hex(4).upper()}"
 
 
+def lock_owner(user: Any) -> None:
+    """One application is created (or compared with the others) at a time per owner. Take this before any
+    application row lock."""
+    rows = type(user)._default_manager.select_for_update(no_key=True).filter(pk=user.pk)
+    list(rows.values_list("pk", flat=True))
+
+
+@retry_on_conflict
 def create_application(
     user: Any,
     job_id: Any,
@@ -89,7 +110,20 @@ def create_application(
     workflow: Any = None,
     criteria: dict[str, Any] | None = None,
 ) -> tuple[JobApplication, bool]:
-    """A new draft, or the existing active application for this job. 409 ``already_applied``."""
+    """A new draft, or the existing active application for this vacancy. 409 ``already_applied``."""
+    try:
+        with transaction.atomic():
+            lock_owner(user)
+            return _create(user, job_id, source=source, workflow=workflow, criteria=criteria)
+    except DomainError as exc:
+        if exc.error_code == "already_applied":  # reported after the rollback, so the record survives
+            observe("applications.suspected_duplicate", actor=user, level=duplicates.STRONG, refused=True)
+        raise
+
+
+def _create(
+    user: Any, job_id: Any, *, source: str, workflow: Any, criteria: dict[str, Any] | None
+) -> tuple[JobApplication, bool]:
     job = JobListing.objects.for_user(user).filter(pk=job_id).first()
     if job is None:
         raise _not_found("Job")
@@ -108,6 +142,8 @@ def create_application(
 
         listing.adopt(user, job)  # the same job found again after its listing was removed
         existing = active.first()
+    if existing is None:
+        existing = duplicates.active_strong(user, identity)  # another record of the same vacancy
     if existing is not None:
         return existing, False
     if job.status == ListingStatus.CLOSED:
@@ -138,7 +174,7 @@ def create_application(
                     "description_hash": job.description_hash,
                     "posted_at": job.posted_at.isoformat() if job.posted_at else None,
                 },
-                criteria_snapshot=criteria or {},
+                criteria_snapshot={"request": checks.explicit_request(workflow.intent if workflow else None, criteria)},
                 workflow=workflow,
                 match_score=match.score if match else None,
                 duplicate_warning=found.warning,
@@ -149,6 +185,8 @@ def create_application(
             raise
         return existing, False
     record("applications.created", actor=user, target=application, job=str(job.pk), source=source)
+    if found.warning:
+        observe("applications.suspected_duplicate", actor=user, target=application, level=found.level)
     return application, True
 
 
@@ -226,9 +264,14 @@ def active_approval(application: JobApplication) -> ApplicationApproval | None:
 
 
 def close_approval(
-    application: JobApplication, approval: ApplicationApproval, status: str, *, reason: str = ""
+    application: JobApplication,
+    approval: ApplicationApproval,
+    status: str,
+    *,
+    reason: str = "",
+    reason_code: str = "",
 ) -> None:
-    transitions.end_approval(approval, status, reason=reason)
+    transitions.end_approval(approval, status, reason=reason, reason_code=reason_code)
     transitions.reset_documents(application)
 
 
@@ -236,36 +279,68 @@ def _ready_status(application: JobApplication) -> str:
     return state.AWAITING_APPROVAL if application.readiness == Readiness.READY else state.PREPARED
 
 
+def _assess(application: JobApplication) -> None:
+    """Store fresh quality results on the (locked) application."""
+    quality = checks.run(application)
+    if application.preparation_error:
+        quality["blocking_findings"].insert(0, application.preparation_error)
+        quality["passed"] = False
+    application.quality = quality
+    application.readiness = Readiness.BLOCKED if application.preparation_error else checks.readiness(quality)
+
+
+@retry_on_conflict
 def refresh(application: JobApplication) -> JobApplication:
-    """Expire or invalidate an approval that no longer matches what would be sent."""
+    """End an approval that may no longer be used: it expired, what would be sent changed, or a blocking
+    rule about the job now applies."""
     if application.status != state.APPROVED:
         return application
     with transaction.atomic():
         locked = get_application(application.owner, application.pk, lock=True)
         if locked.status != state.APPROVED:
             return locked
+        checks.lock_job(locked)
         approval = active_approval(locked)
+        ended = ApprovalStatus.INVALIDATED
         if approval is not None and approval.expires_at <= timezone.now():
-            reason = "The approval expired."
-            close_approval(locked, approval, ApprovalStatus.EXPIRED, reason=reason)
+            ended, code, reason = ApprovalStatus.EXPIRED, "expired", "The approval expired."
         elif approval is None:
-            reason = "There is no active approval."
+            code, reason = "no_approval", "There is no active approval."
         elif approval.checksum != review_checksum(locked):
-            reason = "The approval no longer applies: the documents or answers changed."
-            close_approval(locked, approval, ApprovalStatus.INVALIDATED, reason=reason)
+            code, reason = "changed", "The approval no longer applies: the documents or answers changed."
+        elif blockers := checks.job_blockers(locked):
+            code, reason = blockers[0][0], f"The approval no longer applies: {blockers[0][1]}"
         else:
             return locked
+        if approval is not None:
+            close_approval(locked, approval, ended, reason=reason, reason_code=code)
+        if code == "job_unavailable":
+            observe("applications.listing_unavailable", actor=locked.owner, target=locked)
         sync_documents(locked)
         locked.approved_at = None
+        _assess(locked)
         change_status(locked, _ready_status(locked), source=SYSTEM_SOURCE, reason=reason)
     return locked
 
 
-def sync_approvals(user: Any) -> None:
-    for application in JobApplication.objects.for_user(user).filter(status=state.APPROVED):
-        refresh(application)
+def sync_approvals(user: Any = None) -> int:
+    """Revalidate approved applications: one user's (on read) or everyone's (the beat task)."""
+    rows = JobApplication.objects.for_user(user) if user is not None else JobApplication.objects.all()
+    ended = 0
+    for application in rows.filter(status=state.APPROVED).select_related("owner").order_by("pk"):
+        try:
+            ended += refresh(application).status != state.APPROVED
+        except Exception as exc:  # one broken row must not leave the others approved
+            if user is not None:
+                raise
+            logger.error(
+                "Could not revalidate an approval",
+                extra={"application_id": str(application.pk), "error_type": type(exc).__name__},
+            )
+    return ended
 
 
+@retry_on_conflict
 def revalidate(application: JobApplication, *, source: str = SYSTEM_SOURCE, token: str = "") -> JobApplication:
     """Re-run the quality checks and move a prepared application in or out of the approval queue."""
     refresh(application)
@@ -277,12 +352,7 @@ def revalidate(application: JobApplication, *, source: str = SYSTEM_SOURCE, toke
         if current.status == state.PREPARING and (not token or token != current.preparation_token):
             return current  # only the preparation holding the lease may finish it
         sync_documents(current)
-        quality = checks.run(current)
-        if current.preparation_error:
-            quality["blocking_findings"].insert(0, current.preparation_error)
-            quality["passed"] = False
-        current.quality = quality
-        current.readiness = Readiness.BLOCKED if current.preparation_error else checks.readiness(quality)
+        _assess(current)
         if current.status == state.APPROVED:
             current.save()
             return current
@@ -290,6 +360,34 @@ def revalidate(application: JobApplication, *, source: str = SYSTEM_SOURCE, toke
         reason = "Ready for your review." if ready else "Needs attention before approval."
         change_status(current, _ready_status(current), source=source, reason=reason)
     return current
+
+
+# Duplicates ------------------------------------------------------------------------------------
+
+
+def duplicate_conflicts(application: JobApplication) -> duplicates.Conflicts:
+    return duplicates.find_conflicts(
+        application.owner, duplicates.identity_of_application(application), exclude=application.pk
+    )
+
+
+@retry_on_conflict
+def confirm_separate(user: Any, application_id: Any) -> JobApplication:
+    """The user says the possible duplicates shown are different vacancies. Strong matches stay."""
+    with transaction.atomic():
+        lock_owner(user)
+        application = get_application(user, application_id, lock=True)
+        others = [m.application for m in duplicate_conflicts(application).matches if m.level == duplicates.POSSIBLE]
+        if not others:
+            return application
+        for other in others:
+            first, second = sorted((application, other), key=lambda a: a.pk)
+            ApplicationDuplicateDecision.objects.get_or_create(owner=user, first=first, second=second)
+        for row in (application, *others):
+            row.duplicate_warning = duplicate_conflicts(row).warning
+            row.save(update_fields=["duplicate_warning", "updated_at"])
+        record("applications.duplicate_dismissed", actor=user, target=application, count=len(others))
+    return revalidate(application, source=USER_SOURCE)
 
 
 # User edits ------------------------------------------------------------------------------------
@@ -324,6 +422,7 @@ def update_details(user: Any, application_id: Any, data: dict[str, Any]) -> JobA
     return application
 
 
+@retry_on_conflict
 def delete_application(user: Any, application_id: Any) -> None:
     with transaction.atomic():
         application = get_application(user, application_id, lock=True)
@@ -463,6 +562,7 @@ def edit_cover_letter(user: Any, application_id: Any, text: str) -> JobApplicati
 # Approval --------------------------------------------------------------------------------------
 
 
+@retry_on_conflict
 def approve(user: Any, application_id: Any, checksum: str) -> JobApplication:
     """The owner's approval of exactly what the checksum covers. Re-runs every quality check."""
     application = refresh(get_application(user, application_id))
@@ -476,6 +576,7 @@ def approve(user: Any, application_id: Any, checksum: str) -> JobApplication:
             return application
         if application.status not in (state.PREPARED, state.AWAITING_APPROVAL):
             raise _error("invalid_transition", "This application is not waiting for approval.")
+        checks.lock_job(application)
         documents = sync_documents(application)
         if checksum != review_checksum(application):
             raise _error("review_changed", "The application changed since you opened it. Review it again.")
@@ -523,6 +624,7 @@ def approve(user: Any, application_id: Any, checksum: str) -> JobApplication:
     return application
 
 
+@retry_on_conflict
 def revoke_approval(user: Any, application_id: Any) -> JobApplication:
     refresh(get_application(user, application_id))
     with transaction.atomic():
@@ -536,6 +638,7 @@ def revoke_approval(user: Any, application_id: Any) -> JobApplication:
     return application
 
 
+@retry_on_conflict
 def withdraw(user: Any, application_id: Any, reason: str = "") -> JobApplication:
     """Also used for "reject": the user decides not to go ahead."""
     with transaction.atomic():
@@ -553,48 +656,117 @@ def withdraw(user: Any, application_id: Any, reason: str = "") -> JobApplication
 
 
 def current_approval(application: JobApplication) -> ApplicationApproval | None:
-    """The approval that covers exactly what is there now. Call with the row lock held."""
+    """The approval that allows a submission now. Call with the row lock held."""
     approval = active_approval(application)
     if application.status != state.APPROVED or approval is None:
         return None
+    checks.lock_job(application)
     if approval.expires_at <= timezone.now() or approval.checksum != review_checksum(application):
         return None
-    return approval
+    return None if checks.job_blockers(application) else approval
 
 
-def mark_submitted(user: Any, application_id: Any, confirmation_reference: str = "") -> JobApplication:
-    """The user says they submitted on the employer's site. CareerPilot submits nothing."""
-    reference = confirmation_reference.strip()
-    refresh(get_application(user, application_id))
-    with transaction.atomic():
-        application = get_application(user, application_id, lock=True)
-        approval = current_approval(application)
-        if approval is None:
-            raise _error("approval_required", "Approve the application before recording its submission.")
-        transitions.create_attempt(
-            owner=user,
-            application=application,
-            approval=approval,
-            attempt_number=application.submission_attempts.count() + 1,
-            channel="manual",
-            status="confirmed" if reference else "unconfirmed",
-            idempotency_key=f"manual:{approval.pk}",
-            attempted_at=timezone.now(),
-            confirmation_reference=reference,
-        )
-        transitions.end_approval(approval, ApprovalStatus.USED)
+_AFTER_REPORT = frozenset(state.STATUSES) - state.PRE_SUBMISSION - {state.SUBMISSION_IN_PROGRESS}
+
+
+def _repeated_report(
+    application: JobApplication, attempt: ApplicationSubmissionAttempt, reference: str
+) -> DomainError | None:
+    """A report for an application that already has one. No new attempt: an unconfirmed submission can
+    become confirmed, and nothing else changes."""
+    if reference and attempt.status == "unconfirmed" and application.status == state.SUBMISSION_UNCONFIRMED:
+        transitions.set_attempt_status(attempt, "confirmed", confirmation_reference=reference)
         change_status(
             application,
-            state.SUBMITTED if reference else state.SUBMISSION_UNCONFIRMED,
+            state.SUBMITTED,
             source=USER_SOURCE,
-            reason="You reported that you submitted it"
-            + (" with a confirmation reference." if reference else " without a confirmation reference."),
+            reason="You added the confirmation reference.",
             evidence=reference,
         )
-        record("applications.submission_reported", actor=user, target=application, confirmed=bool(reference))
+        return None
+    if not reference or reference == attempt.confirmation_reference:
+        return None
+    return _error("invalid_transition", "This submission is already recorded with a different outcome or reference.")
+
+
+@retry_on_conflict
+def mark_submitted(
+    user: Any, application_id: Any, confirmation_reference: str = "", *, already_submitted: bool = False
+) -> JobApplication:
+    """The user says they submitted on the employer's site. CareerPilot submits nothing.
+
+    An approval allows a future submission. Without a current one, only a submission the user says they
+    already made is recorded, against the approval they had, and marked retrospective."""
+    reference = confirmation_reference.strip()[:200]
+    refresh(get_application(user, application_id))
+    failure: DomainError | None = None
+    with transaction.atomic():
+        application = get_application(user, application_id, lock=True)
+        latest = application.submission_attempts.order_by("-attempt_number").first()
+        if latest is not None and application.status in _AFTER_REPORT - {state.WITHDRAWN}:
+            failure = _repeated_report(application, latest, reference)
+        else:
+            failure = _new_report(user, application, reference, already_submitted)
+    if failure is not None:  # reported after the transaction, so the record survives
+        observe(
+            "applications.submission_unreconcilable",
+            actor=user,
+            target=application,
+            code=getattr(failure, "error_code", ""),
+            status=application.status,
+        )
+        raise failure
     return application
 
 
+def _new_report(user: Any, application: JobApplication, reference: str, already_submitted: bool) -> DomainError | None:
+    approval = current_approval(application)
+    retrospective = approval is None
+    if approval is None:
+        approval = application.approvals.order_by("-approved_at").first() if already_submitted else None
+        if approval is None:
+            return _error("approval_required", "Approve the application before recording its submission.")
+        if application.status not in state.PRE_SUBMISSION:
+            return _error("invalid_transition", "A submission cannot be recorded for this application.")
+    transitions.create_attempt(
+        owner=user,
+        application=application,
+        approval=approval,
+        attempt_number=application.submission_attempts.count() + 1,
+        channel="manual",
+        status="confirmed" if reference else "unconfirmed",
+        idempotency_key=f"manual:{approval.pk}",
+        attempted_at=timezone.now(),
+        confirmation_reference=reference,
+        retrospective=retrospective,
+    )
+    if approval.status == ApprovalStatus.ACTIVE:
+        close_reason = "Used to record a submission."
+        transitions.end_approval(approval, ApprovalStatus.USED, reason=close_reason if retrospective else "")
+    reason = (
+        "You reported a submission made outside CareerPilot after the approval ended"
+        if retrospective
+        else "You reported that you submitted it"
+    )
+    change_status(
+        application,
+        state.SUBMITTED if reference else state.SUBMISSION_UNCONFIRMED,
+        source=USER_SOURCE,
+        reason=reason + (" with a confirmation reference." if reference else " without a confirmation reference."),
+        evidence=reference,
+        retrospective=retrospective,
+    )
+    record(
+        "applications.submission_reported",
+        actor=user,
+        target=application,
+        confirmed=bool(reference),
+        retrospective=retrospective,
+    )
+    return None
+
+
+@retry_on_conflict
 def update_status(user: Any, application_id: Any, new: str, note: str = "") -> JobApplication:
     note = note.strip()
     with transaction.atomic():

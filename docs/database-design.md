@@ -175,11 +175,16 @@ All tables have `owner_id` (cascade on account deletion) and are included in the
 | `applications_applicationapproval` | Checksum, document versions, expiry, revocation, `reason` it ended | One `active` approval per application |
 | `applications_applicationsubmissionattempt` | What the user reported (or a future adapter did) | Unique `(owner, idempotency_key)` |
 | `applications_applicationstatushistory` | Every status change with its source and reason, and each restarted preparation | |
+| `applications_applicationduplicatedecision` | A pair of applications you said are different vacancies | Unique `(first, second)`, smaller id first |
 
-Migration `applications.0002` adds the lease columns and the approval `reason`.
+Migration `applications.0002` adds the lease columns and the approval `reason`; `0003` adds `retrospective` to submission attempts and the duplicate decision table. `criteria_snapshot` now holds only what the creating request stated (`{"request": {...}}`); rows written earlier have no such key, so only saved preferences apply to them.
 
 - **Status writes.** Only `apps/applications/transitions.py` writes application, approval, attempt, and document statuses, as a compare-and-set on the previous value. The models refuse other writes.
 - **Locking.** Approval, edits to answers, questions, the cover letter and the attached resume, preparation writes, and submission reports lock the application row (`SELECT ... FOR UPDATE` on PostgreSQL; SQLite transactions are `IMMEDIATE`, which allows one writer).
+- **Lock order.** Owner row (creation, relink, duplicate decisions), then application rows, then the job listing row. Approval and submission reports lock the listing (`FOR NO KEY UPDATE`), so it cannot close while they decide. A confirmed merge locks the affected applications before writing listings.
+- **One application per vacancy.** Creation holds the owner row lock while it looks for a strong match. The database constraint only covers one job record, so this rule depends on all creation going through `services.create_application`.
+- **Conflicts.** Integrity errors, deadlocks, and serialization failures answer `409 conflict`; service functions retry deadlocks and serialization failures up to 3 times when they own the transaction.
+- **Canonical URLs.** `ref`, `src`, and `source` parameters are kept when the value looks like an identifier (4 or more characters with a digit), and route fragments (`#/...`, `#!...`) are kept. URLs stored earlier are not rewritten.
 - **Listing removal.** `job_id` becomes null and the copied identity stays, so duplicate detection keeps working.
 
 ## Fact fingerprints

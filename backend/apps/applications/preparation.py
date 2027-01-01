@@ -19,14 +19,16 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from ai.prompts import load_prompt, structured_block, system_instruction, untrusted_block
 from ai.schemas.contracts import COVER_LETTER_SCHEMA
 from ai.schemas.validate import validate as validate_schema
+from apps.audit.services import observe
 from apps.core.background import run_in_background
+from apps.core.db import is_transient, retry_on_conflict
 from apps.core.exceptions import DomainError
 from apps.jobs.models import JobListing, ListingStatus
 from apps.resumes import generation as resume_service
@@ -165,6 +167,7 @@ def _enqueue(application: JobApplication) -> None:
     transaction.on_commit(run)
 
 
+@retry_on_conflict
 def recover(application: JobApplication) -> None:
     """Restart a preparation whose lease expired, or fail it after too many attempts."""
     with transaction.atomic():
@@ -183,6 +186,10 @@ def recover(application: JobApplication) -> None:
         if error:
             current.preparation_error = error[:500]
             services.change_status(current, state.FAILED, source=services.SYSTEM_SOURCE, reason=error)
+            if current.preparation_attempts >= limit:
+                _report_repeated_failure(current, current.preparation_attempts)
+            if current.job_id is None:
+                observe("applications.listing_unavailable", actor=current.owner, target=current)
             return
         current.preparation_attempts += 1
         current.preparation_error = "The previous attempt stopped before finishing."
@@ -194,6 +201,10 @@ def recover(application: JobApplication) -> None:
             reason=f"Preparation stopped before finishing; attempt {current.preparation_attempts} of {limit}.",
         )
         _enqueue(current)
+
+
+def _report_repeated_failure(application: JobApplication, times: int) -> None:
+    observe("applications.preparation_failed_repeatedly", actor=application.owner, target=application, times=times)
 
 
 def recover_stale(user: Any = None) -> int:
@@ -210,8 +221,11 @@ def recover_stale(user: Any = None) -> int:
         try:
             recover(application)
             found += 1
-        except Exception:
-            logger.exception("Could not recover a preparation", extra={"application_id": str(application.pk)})
+        except Exception as exc:
+            logger.error(
+                "Could not recover a preparation",
+                extra={"application_id": str(application.pk), "error_type": type(exc).__name__},
+            )
     return found
 
 
@@ -433,6 +447,9 @@ def fail(application: JobApplication, message: str) -> None:
             return
         current.preparation_error = message[:500]
         services.change_status(current, state.FAILED, source=services.SYSTEM_SOURCE, reason=message)
+        times = current.history.filter(new_status=state.FAILED).count()
+        if times > 1:
+            _report_repeated_failure(current, times)
 
 
 # API entry points ----------------------------------------------------------------------------------
@@ -464,7 +481,7 @@ def claim(owner_id: str, application_id: str, token: str) -> JobApplication | No
 
 
 def run_preparation(owner_id: str, application_id: str, tone: str | None, length: str | None, token: str) -> None:
-    application = claim(owner_id, application_id, token)
+    application = retry_on_conflict(claim)(owner_id, application_id, token)
     if application is None:
         return
     try:
@@ -473,8 +490,16 @@ def run_preparation(owner_id: str, application_id: str, tone: str | None, length
         finish(application)
     except DomainError as exc:
         fail(application, str(exc.detail))
-    except Exception:
-        logger.exception("Application preparation crashed", extra={"application_id": application_id})
+    except Exception as exc:
+        if isinstance(exc, IntegrityError) or (isinstance(exc, OperationalError) and is_transient(exc)):
+            # Nothing was written. The lease expires and the beat task (or the next read) runs it again.
+            observe("concurrency.conflict", actor=application.owner, target=application, kind=type(exc).__name__)
+            return
+        # The exception text is not logged: it can quote resume or answer content.
+        logger.error(
+            "Application preparation crashed",
+            extra={"application_id": application_id, "error_type": type(exc).__name__},
+        )
         fail(application, "The application could not be prepared. Try again.")
 
 

@@ -60,6 +60,23 @@ linked or framed.
 
 The pure logic is in `lib/application-review.ts`.
 
+### Earlier applications and earlier submissions
+
+- **Duplicate check** (`duplicate-panel.tsx`) titles `duplicate.level` as "Already applied - strong match",
+  "Possible duplicate - please review", or "No known earlier application", and links the matches with their
+  reasons. Without `duplicate`, a `duplicate_warning` is shown for review and no warning shows nothing.
+  "This is a different vacancy" appears only with `confirm_separate` (`POST {id}/confirm-separate/`).
+- **Earlier submission.** With `report_past_submission`, "I had already submitted this" opens a form that
+  sends `mark-submitted/` with `already_submitted: true`, only after the user ticks a checkbox. It is not an
+  approval to submit. Without a confirmation reference the result is submission unconfirmed. Attempts with
+  `retrospective` are marked "Reported after the fact".
+- **Ended approval.** `approval_state.reason` is shown. A reason about the listing replaces the "Documents
+  changed since you approved" title.
+- **Concurrent changes.** On `409 conflict` the detail is refetched and the panel says the change was not
+  saved (`command-error.tsx`).
+
+The pure logic is in `lib/application-integrity.ts`.
+
 ## Onboarding
 
 `/onboarding` is a nine-step wizard (`components/onboarding/`, `lib/onboarding.ts`). It reads

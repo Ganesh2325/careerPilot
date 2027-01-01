@@ -171,6 +171,7 @@ CELERY_BEAT_SCHEDULE = {
     "mark-stale-job-listings": {"task": "apps.jobs.tasks.mark_stale_listings", "schedule": 60 * 60 * 6},
     "sweep-agent-tasks": {"task": "apps.agents.tasks.sweep_agent_tasks", "schedule": 60},
     "recover-stale-preparations": {"task": "apps.applications.tasks.recover_stale_preparations", "schedule": 60},
+    "revalidate-approvals": {"task": "apps.applications.tasks.revalidate_approvals", "schedule": 60 * 5},
 }
 
 # Job sources (see docs/integrations.md). The mock source serves fictional demo jobs only.

@@ -365,7 +365,8 @@ Bearer auth, verified email, owner-scoped (other users' ids give `404`). CareerP
 | GET | `{id}/cover-letter/export/?format=pdf\|docx` | Attachment |
 | POST | `{id}/approve/` | `{"checksum"}` (the detail's `review_checksum`). `409 review_changed`, `409 quality_blocked`, `422 missing_answers`. |
 | POST | `{id}/revoke-approval/`, `{id}/reject/`, `{id}/withdraw/` | `reject` means you decided not to apply; both end in `withdrawn`. |
-| POST | `{id}/mark-submitted/` | `{"confirmation_reference"?}`. Needs an active approval (`409 approval_required`). With a reference: `submitted`; without: `submission_unconfirmed`. |
+| POST | `{id}/mark-submitted/` | `{"confirmation_reference"?, "already_submitted"?}`. See [Reporting a submission](#reporting-a-submission). |
+| POST | `{id}/confirm-separate/` | `{}`: the possible duplicates shown are different vacancies. Strong matches stay. |
 | POST | `{id}/status/` | `{"status", "note"?}` for employer stages and `rejected`; `submitted` only from `submission_unconfirmed` with the reference in `note`. `409 invalid_transition`. |
 | POST | `{id}/relink/` | `{"job_id"}`: link another listing the server verifies is the same job. Only before submission. Ends any approval. `409 listing_mismatch`, `409 duplicate_application`, `409 invalid_transition`. |
 
@@ -376,6 +377,31 @@ The detail also has:
 - `listing`: `{"state": "open|stale|closed|unavailable", "job_id", "last_verified_at", "posted_at", "message", "candidates": [{"job_id", "title", "company_name", "location_text", "apply_url"}]}`. `open` means a source recently confirmed the listing; one that was never confirmed (for example a manual entry) is `stale`. `unavailable` means the linked listing was removed or merged. `candidates` are shown only for an unavailable, unsubmitted application. When any can be verified, only those are returned and `allowed_actions` contains `relink`.
 - `approval_state`: `{"status": "none|active|expired|revoked|invalidated|used", "approved_at", "expires_at", "reason"}`.
 - `preparation`: `{"stale", "attempts", "last_error"}`. A preparation whose worker stopped is restarted by a scheduled task, or when the application is read, at most `APPLICATION_PREPARATION_MAX_ATTEMPTS` times (default 3); then the status is `failed`.
+
+The detail also has `duplicate`: `{"level": "none|possible|strong", "message", "matches": [{"application_id", "job_title", "company_name", "location_text", "status", "reason"}]}`, and each item of `submission_attempts` has `retrospective`. `allowed_actions` may contain `confirm_separate` (an undismissed possible duplicate is shown) and `report_past_submission` (no active approval now, approved before, not submitted or withdrawn).
+
+### Duplicates
+
+- `strong`: the same job record, the same canonical URL (tracking parameters removed, from any source), or the same ATS provider and requisition id. A submitted strong match gives `409 already_applied`. An active one is returned by `POST ""` with `200` instead of creating a second application.
+- `possible`: the same company and title; the location may match, differ, or be missing. It never blocks. Two different ATS ids with different URLs are at most possible, as is anything without an ATS id or URL.
+
+Applications are never merged.
+
+### Approval validity
+
+An approval allows a future submission. It ends (`expired` or `invalidated`, with a readable `approval_state.reason`, history, and audit) when it expires, when the resume, letter, or answers change, or when a blocking job rule of the quality checks applies: the listing is closed, removed, or rejected by you; a strong duplicate was submitted; or a hard preference is violated, including posting age on today's date. The application returns to `awaiting_approval` or `prepared`. This is checked when the application is read or used, and every 5 minutes by a scheduled task.
+
+Warnings do not end an approval: a stale listing, one not verified in 7 days, a location that is not stated, an unconfirmed duplicate, or a possible duplicate. Soft preferences never block. A posting without a date is "not stated"; discovery and verification times never count as publication.
+
+Which preferences apply to an existing application: your latest saved ones (the search profile of the run that created it, otherwise the default), overlaid with only the values stated in the request that created it (locations, work modes, experience levels, freshness, required and preferred skills, excluded companies). Excluded companies from both are combined.
+
+### Reporting a submission
+
+- With a usable approval: `submitted` with a reference, otherwise `submission_unconfirmed`.
+- Without one (expired, invalidated, revoked, or the job closed): `already_submitted: true` records a submission you already made against the approval you had, as `retrospective`. Closed jobs, posting age, and duplicates show as warnings and do not block it. Without the flag, or if the application was never approved: `409 approval_required`. Withdrawn: `409 invalid_transition`.
+- Repeating a report creates no new attempt. A reference turns `submission_unconfirmed` into `submitted`; a confirmed submission never changes, and a different reference gives `409 invalid_transition`.
+
+`409 conflict` on any endpoint means the data changed at the same time; reload and retry.
 
 A listing is verified as the same job when it has the same ATS job id, or the same canonical URL with the same company and title. Merging two listings you confirmed as duplicates moves unsubmitted applications to the kept one. A newly found verified copy of a removed listing is linked automatically. Both end any approval.
 

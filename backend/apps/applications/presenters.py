@@ -9,7 +9,7 @@ from apps.jobs.services import latest_match
 from apps.resumes import generation as resume_service
 from apps.resumes.rendering import ResumeDocument
 
-from . import checks, listing, preparation, services, state
+from . import checks, duplicates, listing, preparation, services, state
 from .models import ApprovalStatus, JobApplication, Readiness
 
 
@@ -38,7 +38,44 @@ def summary(a: JobApplication) -> dict[str, Any]:
     }
 
 
-def allowed_actions(a: JobApplication) -> list[str]:
+_MATCH_REASONS = {
+    "same_job": "Same job listing",
+    "same_url": "Same job link",
+    "same_requisition": "Same employer requisition number",
+    "same_company_title_location": "Same company, title and location",
+    "same_company_title": "Same company and title",
+}
+
+
+def _duplicate(found: duplicates.Conflicts) -> dict[str, Any]:
+    level = found.level
+    message = ""
+    if level == duplicates.STRONG:
+        message = (
+            "Already applied: this vacancy was submitted."
+            if found.already_applied is not None
+            else "Already applied or in progress: another application is for this same vacancy."
+        )
+    elif level == duplicates.POSSIBLE:
+        message = "Possible duplicate: review whether this is the same vacancy."
+    return {
+        "level": level,
+        "message": message,
+        "matches": [
+            {
+                "application_id": str(m.application.pk),
+                "job_title": m.application.job_title,
+                "company_name": m.application.company_name,
+                "location_text": m.application.location_text,
+                "status": m.application.status,
+                "reason": _MATCH_REASONS[m.reason],
+            }
+            for m in found.matches
+        ],
+    }
+
+
+def allowed_actions(a: JobApplication, found: duplicates.Conflicts | None = None) -> list[str]:
     actions: list[str] = []
     if a.job_id and (a.status in state.PREPARABLE or preparation.is_stale(a)):  # a listing is needed
         actions.append("prepare")
@@ -56,6 +93,11 @@ def allowed_actions(a: JobApplication) -> list[str]:
         actions.append("delete")
     if listing.can_relink(a):
         actions.append("relink")
+    found = found or services.duplicate_conflicts(a)
+    if any(m.level == duplicates.POSSIBLE for m in found.matches):
+        actions.append("confirm_separate")
+    if a.status != state.APPROVED and a.status in state.PRE_SUBMISSION and a.approvals.exists():
+        actions.append("report_past_submission")
     return actions
 
 
@@ -154,6 +196,10 @@ def detail(a: JobApplication) -> dict[str, Any]:
     warnings = list((quality or {}).get("warnings") or [])
     if a.duplicate_warning and a.duplicate_warning not in warnings:
         warnings.append(a.duplicate_warning)
+    if any(s.retrospective for s in a.submission_attempts.all()):
+        warnings.append("This submission was reported after the approval had ended. CareerPilot did not submit it.")
+        warnings += [message for _, message in checks.job_blockers(a) if message not in warnings]
+    found = services.duplicate_conflicts(a)
     approvals = [
         {
             "id": str(x.pk),
@@ -215,11 +261,13 @@ def detail(a: JobApplication) -> dict[str, Any]:
                 "attempted_at": iso(s.attempted_at),
                 "confirmation_reference": s.confirmation_reference,
                 "failure_message": s.failure_message,
+                "retrospective": s.retrospective,
             }
             for s in a.submission_attempts.all()
         ],
         "missing_fields": [*required, *unconfirmed],
         "blockers": blockers,
         "warnings": warnings,
-        "allowed_actions": allowed_actions(a),
+        "duplicate": _duplicate(found),
+        "allowed_actions": allowed_actions(a, found),
     }

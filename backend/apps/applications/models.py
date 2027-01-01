@@ -259,12 +259,27 @@ class ApplicationSubmissionAttempt(GuardedStatusModel):
     attempted_at = models.DateTimeField()
     confirmation_reference = models.CharField(max_length=200, blank=True)
     failure_message = models.CharField(max_length=300, blank=True)
+    # Reported by the user after the approval it is recorded against had ended.
+    retrospective = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["attempt_number"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "idempotency_key"], name="unique_submission_idempotency_key")
         ]
+
+
+class ApplicationDuplicateDecision(OwnedModel):
+    """The user's statement that two possibly duplicate applications are for different vacancies.
+
+    One row per pair, stored with the smaller id first. It never hides a strong match."""
+
+    first = models.ForeignKey(JobApplication, on_delete=models.CASCADE, related_name="+")
+    second = models.ForeignKey(JobApplication, on_delete=models.CASCADE, related_name="+")
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [models.UniqueConstraint(fields=["first", "second"], name="unique_duplicate_decision_pair")]
 
 
 class ApplicationStatusHistory(OwnedModel):

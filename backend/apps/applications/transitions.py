@@ -13,7 +13,7 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from apps.audit.services import record
+from apps.audit.services import log_event, record
 from apps.core.exceptions import DomainError
 
 from . import state
@@ -73,14 +73,22 @@ def create(*, change_source: str, **fields: Any) -> JobApplication:
     return application
 
 
-def transition(application: JobApplication, new: str, *, source: str, reason: str = "", evidence: str = "") -> None:
+def transition(
+    application: JobApplication,
+    new: str,
+    *,
+    source: str,
+    reason: str = "",
+    evidence: str = "",
+    retrospective: bool = False,
+) -> None:
     """Move to ``new`` and save the other changes on ``application``. Same status: only saves."""
     previous = application.status
     if previous == new:
         application.save()
         return
     try:
-        state.check_transition(previous, new, evidence=evidence)
+        state.check_transition(previous, new, evidence=evidence, retrospective=retrospective)
     except state.TransitionError as exc:
         raise _invalid(str(exc)) from exc
     now = timezone.now()
@@ -112,7 +120,7 @@ def create_approval(**fields: Any) -> ApplicationApproval:
     return approval
 
 
-def end_approval(approval: ApplicationApproval, new: str, *, reason: str = "") -> None:
+def end_approval(approval: ApplicationApproval, new: str, *, reason: str = "", reason_code: str = "") -> None:
     if new not in APPROVAL_ENDS:
         raise _invalid("An approval cannot take that status.")
     now = timezone.now()
@@ -125,7 +133,10 @@ def end_approval(approval: ApplicationApproval, new: str, *, reason: str = "") -
     for name, value in changes.items():
         setattr(approval, name, value)
     approval._stored_status = new
-    record(f"applications.approval_{new}", actor=approval.owner, target=approval.application)
+    codes = {"reason_code": reason_code} if reason_code else {}
+    record(f"applications.approval_{new}", actor=approval.owner, target=approval.application, **codes)
+    if new in (ApprovalStatus.EXPIRED, ApprovalStatus.INVALIDATED):
+        log_event(f"applications.approval_{new}", target=approval.application, **codes)
 
 
 def create_attempt(*, status: str, **fields: Any) -> ApplicationSubmissionAttempt:
