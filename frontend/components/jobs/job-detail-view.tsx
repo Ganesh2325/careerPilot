@@ -9,6 +9,7 @@ import { formatDateTime, humanize, relativeDay } from "@/lib/format";
 import { safeExternalUrl } from "@/lib/urls";
 import type { JobDetail, ProbableDuplicate } from "@/lib/types";
 
+import { PrepareApplicationButton } from "../applications/prepare-button";
 import { ExternalLink } from "../common/external-link";
 import { ErrorState, MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
@@ -142,6 +143,9 @@ function Detail({ job }: { job: JobDetail }) {
         ) : null}
         <MutationError error={action.error} title="That did not work" />
         <div className="flex flex-wrap gap-2">
+          {job.excluded_company || job.user_state === "rejected" ? null : (
+            <PrepareApplicationButton jobId={job.id} company={job.company_name} />
+          )}
           {job.user_state === "saved" ? (
             <Button
               variant="outline"

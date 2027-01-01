@@ -25,7 +25,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
   { label: "AI Job Assistant", href: "/assistant", icon: "assistant" },
   { label: "Discover Jobs", href: "/jobs", icon: "jobs" },
-  { label: "My Applications", href: "/applications", icon: "applications", soon: true },
+  { label: "My Applications", href: "/applications", icon: "applications" },
   { label: "Resume Studio", href: "/resumes", icon: "resume" },
   { label: "Career Profile", href: "/profile", icon: "profile" },
   { label: "Company Intelligence", href: "/companies", icon: "companies", soon: true },
@@ -43,15 +43,6 @@ export interface UpcomingFeature {
 }
 
 export const UPCOMING_FEATURES = {
-  applications: {
-    title: "My Applications",
-    summary: "A pipeline of the applications CareerPilot prepares for you, from draft to submitted.",
-    bullets: [
-      "Tailored resume and answers prepared for each shortlisted job.",
-      "An approval queue: every application waits for you before it is sent.",
-      "Status tracking for submitted applications and interviews.",
-    ],
-  },
   companies: {
     title: "Company Intelligence",
     summary: "Research summaries for companies you target, built from public sources with citations.",

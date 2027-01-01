@@ -7,6 +7,7 @@ import { useJobAction } from "@/hooks/jobs";
 import { safeExternalUrl } from "@/lib/urls";
 import type { Job } from "@/lib/types";
 
+import { PrepareApplicationButton } from "../applications/prepare-button";
 import { ExternalLink } from "../common/external-link";
 import { MutationError } from "../common/query-state";
 import { Alert } from "../ui/alert";
@@ -60,6 +61,9 @@ export function JobCard({ job }: { job: Job }) {
         <Link href={`/jobs/${encodeURIComponent(job.id)}`} className={buttonClasses("outline", "sm")}>
           View details
         </Link>
+        {job.excluded_company || job.user_state === "rejected" ? null : (
+          <PrepareApplicationButton jobId={job.id} company={job.company_name} size="sm" />
+        )}
         {job.user_state === "saved" ? (
           <Button
             size="sm"
