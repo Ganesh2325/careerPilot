@@ -45,6 +45,7 @@ proxy may do, the client switches to polling `events/?after=` every 1.5 s on its
 | `npm start`            | Serve the production build                                        |
 | `npm run typecheck`    | `tsc --noEmit`                                                    |
 | `npm run test:unit`    | Unit tests for `lib/` with Node's built-in runner (`node --test`) |
+| `npm run test:e2e`     | Playwright browser tests (see `e2e/README.md`)                    |
 | `npm run format`       | Prettier (write)                                                  |
 | `npm run format:check` | Prettier (check)                                                  |
 
