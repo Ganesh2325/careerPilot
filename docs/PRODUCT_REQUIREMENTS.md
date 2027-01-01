@@ -62,7 +62,7 @@ These apply to every feature and are enforced in backend code, not only in promp
 
 ### 5.4 Dashboard
 
-- FR-4.1 Counts are computed from stored records. When a count has no data source yet (for example, interviews, which are not built yet), the card shows "not tracked yet" instead of zero.
+- FR-4.1 Counts are computed from stored records. When a count has no data source yet (for example, upcoming follow-ups), the card shows "not tracked yet" instead of zero.
 - FR-4.2 Recommended next actions are derived from profile completeness and pipeline state.
 
 ### 5.5 Job discovery and deduplication
@@ -86,10 +86,12 @@ These apply to every feature and are enforced in backend code, not only in promp
 - FR-7.1 Before tailoring, the system checks whether an existing resume version already fits. If it does, that version is reused unchanged.
 - FR-7.2 Tailored resumes show a before-and-after diff and a reason for each change, and pass the quality gates in [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md#quality-gates).
 - FR-7.3 One-page default for students, freshers, and early-career users. Users can set their own page limit. Font size and margins have fixed minimums.
-- FR-7.4 (not built yet) Cover letters use only verified facts and cited company research, in a style the user chooses.
+- FR-7.4 (built, without company research) Cover letters use only verified facts and cited company research, in a style the user chooses.
 - FR-7.5 Export to PDF and DOCX.
 
-### 5.8 Applications and approval (not built yet)
+### 5.8 Applications and approval (built; no submission)
+
+Status: FR-8.1 to FR-8.4 are built. FR-8.5 is enforced in the adapter contract, but no submission adapter exists: users submit on the employer's site and record it.
 
 - FR-8.1 Application form fields are classified as auto-answerable from verified facts, needs confirmation, needs new information, sensitive, or unsupported. Sensitive answers (work authorization, sponsorship, demographics, disability, criminal history) are never guessed.
 - FR-8.2 Each application package shows an internal quality checklist before approval.

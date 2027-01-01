@@ -42,6 +42,16 @@ def candidate_from(profile: dict[str, Any], criteria: dict[str, Any]) -> Candida
         salary_currency=criteria.get("salary_currency"),
         work_authorization=criteria.get("work_authorization") or "",
         requires_sponsorship=criteria.get("requires_sponsorship"),
+        wanted_skills=tuple(criteria.get("required_skills") or ()),
+        excluded_technologies=tuple(criteria.get("excluded_technologies") or ()),
+        countries=tuple(criteria.get("countries") or ()),
+        target_companies=tuple(criteria.get("target_companies") or ()),
+        industries=tuple(criteria.get("industries") or ()),
+        company_categories=tuple(criteria.get("company_categories") or ()),
+        experience_levels=tuple(criteria.get("experience_levels") or ()),
+        preferred_salary=criteria.get("preferred_salary"),
+        freshness_days=criteria.get("freshness_days"),
+        work_modes_are_priority=bool(criteria.get("work_modes_are_priority")),
     )
 
 
@@ -60,6 +70,8 @@ def job_from(job: dict[str, Any]) -> JobInput:
         salary_max=job.get("salary_max"),
         salary_currency=job.get("salary_currency"),
         salary_period=job.get("salary_period"),
+        company_name=job.get("company_name") or "",
+        posted_at=job.get("posted_at"),
     )
 
 

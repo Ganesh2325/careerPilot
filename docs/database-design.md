@@ -1,6 +1,6 @@
 # Database Design
 
-Status: schema for accounts and profiles, job discovery, agents and matching, and resume tailoring. Application, company, outreach, interview, and integration tables are not built yet (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
+Status: schema for accounts and profiles, job discovery, agents and matching, resume tailoring, and applications. Company, outreach, interview, and integration tables are not built yet (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)).
 
 ## Conventions
 
@@ -161,6 +161,20 @@ erDiagram
 - **Replay instead of patching.** `document` is always `apply_changes(original_document, non-reverted changes)`. Reverting a change flips `reverted` and recomputes; nothing edits `document` directly, so a revert can never leave a half-applied edit.
 - **Immutable originals.** Uploads are never written to by tailoring. Accepting writes a new `ResumeVersion`; deleting a generation leaves that version in place.
 - **Privacy.** Every table is owned (`owner_id`, cascade). The data export includes `resume_generations` and `resume_changes`; account deletion removes the rows and every stored file, including tailored PDFs (they are `ResumeVersion` rows, whose keys are collected before deletion).
+
+## Applications
+
+All tables have `owner_id` (cascade on account deletion) and are included in the data export. No application file is stored: cover letter exports are rendered on request.
+
+| Table | Contents | Constraints and indexes |
+|---|---|---|
+| `applications_jobapplication` | `job_id` (set null), `reference`, copied job identity (`canonical_url`, `ats_job_key`, `company_key`, `title_key`, `location_key`), `status`, `readiness`, `quality`, snapshots, resume version and generation, timestamps, follow-up, notes | One active application per `(owner, job)` (not `withdrawn` or `rejected`); unique `(owner, reference)`; indexes on status, URL, ATS key, company+title |
+| `applications_coverletter` | Versions with `text`, `tone`, `length`, `source` (`template`, `llm`, `user`), findings | Unique `(application, version)` |
+| `applications_applicationdocument` | Resume and cover letter versions with checksums | Unique `(application, type, version)` |
+| `applications_applicationquestion`, `applications_applicationanswer` | Questions and answers with source, classification, confirmation, fact ids | Unique `(application, key)`; one answer per question |
+| `applications_applicationapproval` | Checksum, document versions, expiry, revocation | One `active` approval per application |
+| `applications_applicationsubmissionattempt` | What the user reported (or a future adapter did) | Unique `(owner, idempotency_key)` |
+| `applications_applicationstatushistory` | Every status change with its source and reason | |
 
 ## Fact fingerprints
 

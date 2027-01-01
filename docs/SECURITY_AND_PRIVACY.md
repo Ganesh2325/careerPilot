@@ -100,6 +100,15 @@ flowchart LR
 - **What is sent.** Only when a real model is configured and a tailored resume is generated: up to 8 of the candidate's verified bullet texts (each with an opaque bullet id) and the job's keyword names from the skill taxonomy. Contact details, the summary, item headings and dates, and the job description, title, and company are not sent (a bullet can still name something it already says). The mock provider makes no call.
 - **What is stored.** Generated documents, change history, and gate results are owned rows (`resumes_resumegeneration`, `resumes_resumechange`); accepted PDFs are stored under `users/{uid}/resumes/`. Both are in the data export and are deleted with the account. Tailor, accept, revert, restore, and export are audit-logged.
 
+### 8.3 Applications as built
+
+- CareerPilot submits nothing: no submission adapter is registered and there is no browser extension. `submitted` records what the user reports, with a confirmation reference.
+- Status changes go only through one service function that validates the transition and writes history and audit rows.
+- Approval is an owner-only API call bound to a checksum of the resume, cover letter, and answers. It expires (`APPLICATION_APPROVAL_TTL_DAYS`, default 7), can be revoked, and is invalidated by any change. Agents have no tool for it.
+- Sensitive answers (work authorization, sponsorship, citizenship, disability, demographics, criminal history, declarations, salary, availability) come only from the user's own preferences or input and must be confirmed per application. Detection of user-added questions is label-based.
+- The cover letter prompt contains verified facts other than contact details and salary or eligibility preferences.
+- Application data is in the export and is removed with the account.
+
 ## 9. Privacy
 
 ### 9.1 India: DPDP Act 2023 and DPDP Rules 2025

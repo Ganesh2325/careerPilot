@@ -45,6 +45,16 @@ def collect_user_data(user: User) -> dict[str, Any]:
         AgentWorkflowEvent,
         LLMUsage,
     )
+    from apps.applications.models import (
+        ApplicationAnswer,
+        ApplicationApproval,
+        ApplicationDocument,
+        ApplicationQuestion,
+        ApplicationStatusHistory,
+        ApplicationSubmissionAttempt,
+        CoverLetter,
+        JobApplication,
+    )
     from apps.jobs.models import (
         JobBoardSubscription,
         JobDeduplicationRecord,
@@ -85,6 +95,19 @@ def collect_user_data(user: User) -> dict[str, Any]:
         "agent_executions": _rows(AgentExecution.objects.filter(owner=user), exclude=("owner",)),
         "agent_workflow_events": _rows(AgentWorkflowEvent.objects.filter(owner=user), exclude=("owner",)),
         "llm_usage": _rows(LLMUsage.objects.filter(owner=user), exclude=("owner",)),
+        **{
+            key: _rows(model.objects.filter(owner=user), exclude=("owner",))
+            for key, model in (
+                ("applications", JobApplication),
+                ("application_documents", ApplicationDocument),
+                ("application_questions", ApplicationQuestion),
+                ("application_answers", ApplicationAnswer),
+                ("application_approvals", ApplicationApproval),
+                ("application_submission_attempts", ApplicationSubmissionAttempt),
+                ("application_status_history", ApplicationStatusHistory),
+                ("cover_letters", CoverLetter),
+            )
+        },
         "audit_log": _rows(AuditLog.objects.filter(actor=user), exclude=("actor",)),
     }
 

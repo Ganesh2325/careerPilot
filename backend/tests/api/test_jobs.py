@@ -26,6 +26,7 @@ from connectors.job_sources.base import (
     SourceType,
     SourceUnavailable,
 )
+from connectors.job_sources.mcp import SERVERS
 from tests.api.conftest import PASSWORD, client_for
 from tests.helpers.http import FakeTransport, fake_resolver, fixture_json, fixture_text, html_response, json_response
 
@@ -329,10 +330,13 @@ def test_greenhouse_board_failure_is_recorded(client: APIClient, transport: Fake
 
 def test_sources_endpoint(client: APIClient) -> None:
     body = {s["key"]: s for s in client.get(f"{JOBS}sources/").json()}
-    assert set(body) == {"greenhouse", "lever", "ashby", "mock", "manual", "user_url"}
+    mcp = {s.key for s in SERVERS}
+    assert set(body) == {"greenhouse", "lever", "ashby", "mock", "manual", "user_url"} | mcp
+    assert all(not body[k]["available"] and body[k]["permission_status"] == "pending_review" for k in mcp)
+    assert "add dice to MCP_SOURCES" in body["dice"]["setup_hint"]
     assert set(body["greenhouse"]) == {
         "key", "name", "source_type", "permission_status", "access_method", "docs_url", "terms_url",
-        "terms_reviewed_at", "rate_limit_per_minute", "requires_board_token", "available", "is_mock",
+        "terms_reviewed_at", "rate_limit_per_minute", "requires_board_token", "available", "is_mock", "setup_hint",
     }  # fmt: skip
     assert body["greenhouse"]["available"] is True
     assert body["greenhouse"]["permission_status"] == "permitted_with_conditions"

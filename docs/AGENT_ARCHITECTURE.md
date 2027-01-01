@@ -136,7 +136,7 @@ Deliberately absent from every agent: approve, submit, send, modify preferences,
 
 ## 5. Agent catalog
 
-"LLM" means the step calls a model. "Det." means deterministic code. Timeouts are hard limits per attempt. Cover Letter, Application Preparation, Recruiter Outreach, Application Tracking, Company Intelligence, and Interview Preparation are not built yet.
+"LLM" means the step calls a model. "Det." means deterministic code. Timeouts are hard limits per attempt. Recruiter Outreach, Company Intelligence, and Interview Preparation are not built yet. Section 13 describes the application agents as built.
 
 | # | Agent | Kind | Input → Output | Timeout |
 |---|---|---|---|---|
@@ -292,7 +292,7 @@ flowchart LR
 
 - One `discover:<source>` task per source that can run now: enabled, searchable, permitted, and (for Greenhouse and Lever) with at least one board subscription. Sources that cannot run are listed in the report as `skipped` with `no_board_subscriptions`. `AgentSettings.enabled_sources` narrows the list.
 - `match:batch-N` tasks (at most 10 jobs each) are created when the prefilter completes, by `expand_matching` (plain code), and `qa_review` gains them as dependencies in the same transaction.
-- Outcomes that are not built yet (`prepare_applications`, `find_contacts`, `draft_outreach`, `interview_prep`) become tasks with status `skipped` and the summary "Coming soon" (stage `later_steps`). Nothing is faked.
+- Outcomes that are not built yet (`find_contacts`, `draft_outreach`, `interview_prep`) become tasks with status `skipped` and the summary "Coming soon" (stage `later_steps`). Nothing is faked.
 
 ### 11.3 Agents
 
@@ -300,15 +300,15 @@ flowchart LR
 |---|---|---|---:|---:|---|
 | `intent_parser` | hybrid | `llm.generate` | 30 s | 1 | LLM `SearchIntent`; falls back to `ai/intent/rules.py` when the provider fails, the output fails validation, or the daily budget is spent. Records `intent_source` (`llm` only when a real model produced the intent; the mock runs the rules, so it is labeled `rules`). |
 | `profile_loader` | det. | `profile.read_verified` | 30 s | 3 | Verified facts only (skills, experience, projects, education, certifications) with their fact IDs; contact details, links, and summaries are left out. Warns when nothing is verified. |
-| `preference_loader` | det. | `preferences.read` | 30 s | 3 | Merges the search profile with the intent (intent values win), adds excluded companies, builds the source query (roles + alternative titles, locations, freshness). |
+| `preference_loader` | det. | `preferences.read` | 30 s | 3 | Merges the search profile with the intent (intent values win), adds excluded and target companies, builds the source query (roles, alternative titles and required skills as keywords; locations or countries; freshness). |
 | `job_discovery` | det. | `jobs.search_source`, `jobs.write` | 90 s | 3 | Runs one source through the job discovery service `search_single_source` (same local filters and dedup as search runs), capped at `max_jobs_per_run`. A failed source raises a classified error: `source_unavailable`, `rate_limited`, `internal_error` are transient. |
 | `deduplication` | det. | `jobs.read`, `jobs.mark_duplicates` | 60 s | 3 | Union of the run's listings; counts exact merges and pending probable pairs; of each probable pair inside the run only the earlier-discovered listing is evaluated. |
-| `prefilter` | det. | `jobs.read` | 60 s | 3 | Drops, with a reason each: rejected jobs, excluded companies, companies outside an explicit include list, closed or stale jobs, postings older than the freshness window (unknown dates too, as in search runs), jobs outside the requested locations, senior titles asking for more than candidate years + 3, and jobs asking for more than the requested maximum years + 1. Keeps the newest `max_jobs_per_run`. Ranks the rest with the deterministic score and picks the global LLM shortlist (score ≥ `min_match_score`, top `min(max_shortlist, target_count)`). "Skip companies I applied to" is reported as a limitation: the application tracker is not built yet. |
+| `prefilter` | det. | `jobs.read` | 60 s | 3 | Drops, with a reason each: rejected jobs, excluded companies, companies outside an explicit include list, closed or stale jobs, postings stated to be older than the freshness window (undated ones are kept, as in search runs), hard preference mismatches (see [Search preferences](#search-preferences)), jobs outside the requested locations, senior titles asking for more than candidate years + 3, and jobs asking for more than the requested maximum years + 1. Keeps the newest `max_jobs_per_run`. Ranks the rest with the deterministic score and picks the global LLM shortlist (score ≥ `min_match_score`, top `min(max_shortlist, target_count)`). When the request asks to skip applied jobs, jobs with a recorded or unconfirmed submission are dropped (`applications.read`). |
 | `job_matching` | hybrid | `jobs.read`, `matches.write`, `llm.generate` | 180 s | 3 | Deterministic score for every job in the batch; LLM `MatchExplanation` for shortlisted jobs, called concurrently in a bounded `ThreadPoolExecutor` (no database access in the threads); QA filter on each explanation; upserts `JobMatch`. |
 | `qa_review` | det. | `jobs.read`, `profile.read_verified` | 60 s | 3 | Independent checks (it re-reads verified facts and jobs instead of trusting upstream outputs): `verified_facts_only`, `scores_in_range`, `jobs_still_active`, `no_duplicate_jobs`, `intent_locations`, `intent_freshness`, `excluded_companies`, `source_failures_reported`, `llm_output_filter`. Sets `qa.passed`; no other step can change it. |
 | `report_compiler` | hybrid | `jobs.read`, `llm.generate` | 60 s | 3 | Deterministic report; LLM `ReportNarrative` for headline, overview, and recommendations, with a template fallback and the same claim filter. |
 
-Agents that are not built yet (`company_intelligence`, `cover_letter`, `application_preparation`, `recruiter_outreach`, `application_tracking`, `interview_preparation`) are listed by `GET /agent/agents/` with `enabled: false`, `available: false`, and no permissions. `resume_tailoring` is built ([section 12](#12-resume-tailoring-as-built)).
+Agents that are not built yet (`company_intelligence`, `recruiter_outreach`, `interview_preparation`) are listed by `GET /agent/agents/` with `enabled: false`, `available: false`, and no permissions. `resume_tailoring` is built ([section 12](#12-resume-tailoring-as-built)).
 
 ### 11.4 Tools and permissions
 
@@ -394,7 +394,7 @@ flowchart LR
 ```
 
 - Stage `customizing_resumes` ("Customizing resumes") sits after `evaluating_matches` in `ai/orchestrator/planner.py` `STAGES`.
-- Outcome `tailor_resumes` is part of `SearchIntent`. The rule parser sets it for "prepare the most suitable resume" and "tailor / customize / optimize (my) resume/CV"; `SearchIntent.normalized()` adds it whenever `prepare_applications` is present. `prepare_applications` itself is still a skipped outcome because it is not built yet.
+- Outcome `tailor_resumes` is part of `SearchIntent`. The rule parser sets it for "prepare the most suitable resume" and "tailor / customize / optimize (my) resume/CV"; `SearchIntent.normalized()` adds it whenever `prepare_applications` is present. `prepare_applications` adds the application tasks described in [section 13](#13-applications-as-built).
 - When the intent has `tailor_resumes`, the planner adds `resume_selection` (agent `resume_tailoring`, `run_on_partial`) depending on `prefilter`, and `qa_review` depends on it. When the prefilter finishes, `expand_matching` also points `resume_selection` at every match batch.
 - `resume_selection` computes the same shortlist QA uses (`select_shortlist` over every batch's scores), drops closed, stale, and rejected jobs, and keeps the first `max_tailored_resumes` (`AgentSettings`, default 3, 0-10; 0, or `resume_tailoring` removed from `enabled_agents`, selects nothing). When it completes, `expand_tailoring` (plain code, like `expand_matching`) creates one `tailor_resume:N` task per selected job, and `qa_review` gains them as dependencies in the same transaction. QA runs on partial results, so one failed tailoring step is reported rather than blocking the report.
 
@@ -409,8 +409,46 @@ It holds no tool that submits, sends, approves, or changes preferences. `qa_revi
 - `documents_verified_facts_only`: every fact id used by every draft is currently verified, and the factual-accuracy and skills-authenticity gates pass when re-run now (QA re-reads, it does not trust the tailoring task's output).
 - `documents_quality_gates`: every draft passes its blocking gates; failed tailoring steps are named in the detail.
 
-The report gains `documents` (one entry per draft: job, generation id, decision, gate result, page count, change count, gaps) and the next step "Review tailored resumes" (`/resumes?tab=tailored`) when there is any. The completion message says how many drafts were prepared and that nothing was submitted. The dashboard counts saved tailored versions in `resumes.tailored`; `pipeline.applications_prepared` stays untracked because application preparation is not built yet.
+The report gains `documents` (one entry per draft: job, generation id, decision, gate result, page count, change count, gaps) and the next step "Review tailored resumes" (`/resumes?tab=tailored`) when there is any. The completion message says how many drafts were prepared and that nothing was submitted. The dashboard counts saved tailored versions in `resumes.tailored`; `pipeline.applications_prepared` is counted from application rows.
 
 ### 12.3 Prompt-injection defense for rephrasing
 
 The only LLM step is the optional bullet rephraser (`ai/prompts/resume_rephraser/v1.md`, schema `ResumeRewrites`: at most 8 `{bullet_id, text}` with text up to 300 characters). Its prompt holds the candidate's own bullet texts tagged with ids and the code-computed keyword list (canonical skill names from `common/skills.py`). The job description, title, and company never reach it, so there is no untrusted block to defend. Every rewrite then passes the deterministic validator, and the factual-accuracy gate re-validates stored rewrites. With the mock provider no call is made (`rephrasing_source: "none"`). The budget check counts the system instruction and the prompt plus 600 output tokens; when the budget is short, or `llm_explanations_enabled` is off, or the provider fails, nothing is rephrased and the decision reason says why. Tested with a fake model that adds "Kubernetes" and inflates "6 REST endpoints": the rewrites are rejected, the originals kept, and the call is recorded as `rejected_by_qa` (`tests/api/test_tailoring.py::test_injected_rewrites_are_rejected_and_originals_kept`).
+
+## 13. Applications as built
+
+For `prepare_applications`, the planner adds `application_selection` (after resume selection and tailoring) and `approval_queue`. Selection takes the shortlist, drops closed, stale, rejected, and already-applied jobs, and keeps at most `max_applications_per_workflow`. The engine then adds one chain per job: `prepare_application:N` → `cover_letter:N` → `application_quality:N`. A failure stops only that job's chain; retrying it does not redo finished jobs. QA and the report wait for the approval queue.
+
+| Agent | Kind | Permissions |
+|---|---|---|
+| `application_preparation` | hybrid | `applications.read`, `applications.create_draft`, `applications.update_draft`, `applications.prepare_answers`, `documents.write_draft`, `profile.read_verified`, `jobs.read`, `llm.generate` |
+| `cover_letter` | hybrid | `applications.read`, `applications.update_draft`, `documents.read_verified`, `jobs.read`, `llm.generate` |
+| `application_quality` | deterministic | `applications.read`, `applications.request_approval`, `documents.read_verified`, `jobs.read` |
+| `application_tracking` | deterministic | `applications.read` |
+
+No permission or tool approves, submits, sends, or records a submission. Approval exists only as an authenticated API call by the owner. `application_quality` and `application_tracking` cannot be turned off. With `max_tailored_resumes: 0`, applications use the uploaded master resume, or are blocked if there is none.
+
+The cover letter model call (prompt `cover_letter/v1`) receives verified facts with ids and the job's keyword names, plus the role title and company name as untrusted content; never the job description. Code rejects drafts with unsupported numbers, skills, names, or credentials, claims about the company, or passages copied from the posting, and uses the template instead. User edits run through the same validator; findings block approval.
+
+## Search preferences
+
+`backend/ai/matching/preferences.py` classifies every stored preference. The prefilter and the match report use the
+same checks. A fact the posting does not state is reported as `not_stated` and does not filter, except location.
+
+| Class | Preferences | Effect |
+|---|---|---|
+| Hard | excluded companies, excluded technologies (title or required skills), employment types, work modes, locations, countries (only when no location is set), posting freshness, minimum salary, required skills | Removed before the shortlist, with a reason |
+| Soft | optional skills, target companies, industries, company categories, preferred salary, experience levels | Score and explanation only |
+| Eligibility | sponsorship, work authorization | "Needs your confirmation"; never inferred, never filters |
+| Expansion | target titles, alternative titles, required skills (as extra title keywords) | Widens the search |
+
+- "Required skills" are skills the user wants a job to involve. A job that states skills and shares none is removed.
+  They are never added to the candidate's skills.
+- Minimum salary compares only the same currency, against a stated maximum, per year or month (x12). Stored salaries
+  have no period field and are read as annual.
+- A location with no text is still removed when locations are set.
+- "Prioritize remote" in a request makes work mode soft for that search.
+- Soft matches add up to 5 points on top of the weighted components (`preference_bonus`): target company 3, optional
+  skill 2, industry 1, company category 1, preferred salary 1.
+- The report adds `required_skills_covered`, `preferred_skills_covered`, `wanted_skills`, `employment`, `work_mode`,
+  `project_evidence`, `eligibility_uncertainty`, `preferences`, and `preference_bonus`.

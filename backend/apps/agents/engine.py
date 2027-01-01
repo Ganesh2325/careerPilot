@@ -33,7 +33,14 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework import status as http_status
 
-from ai.orchestrator.planner import PlanSettings, SourceSpec, build_plan, expand_matching, expand_tailoring
+from ai.orchestrator.planner import (
+    PlanSettings,
+    SourceSpec,
+    build_plan,
+    expand_applications,
+    expand_matching,
+    expand_tailoring,
+)
 from ai.providers.base import LLMError
 from ai.schemas.contracts import SearchIntent
 from ai.schemas.validate import validate
@@ -181,6 +188,7 @@ def workflow_settings(user: Any) -> dict[str, Any]:
         "daily_token_budget": row.daily_token_budget,
         "concurrency": min(row.concurrency, settings.AGENT_MAX_CONCURRENCY),
         "max_tailored_resumes": row.max_tailored_resumes,
+        "max_applications_per_workflow": row.max_applications_per_workflow,
         "enabled_agents": list(row.enabled_agents),
         "provider": {"name": info.name, "model": info.model_fast, "is_mock": info.is_mock},
         "scope": sorted(WORKFLOW_SCOPE),
@@ -366,6 +374,13 @@ def _completion_message(wf: AgentWorkflow, tasks: list[AgentTask], status: str) 
     documents = report.get("documents") or []
     if documents:
         text += f" Prepared {len(documents)} tailored resume draft(s) for your review; nothing was submitted."
+    applications = report.get("applications") or []
+    if applications:
+        waiting = sum(1 for a in applications if a.get("readiness") == "ready_for_review")
+        text += (
+            f" Created {len(applications)} application draft(s), {waiting} ready for your approval; "
+            "nothing was submitted."
+        )
     if status == WorkflowStatus.COMPLETED_WITH_ERRORS:
         text += " Some steps failed; the report lists them."
     if not (report.get("qa") or {}).get("passed", True):
@@ -451,6 +466,8 @@ def _after_complete(wf: AgentWorkflow, task: AgentTask) -> None:
         _expand_matching(wf, task)
     elif task.key == "resume_selection":
         _expand_tailoring(wf, task)
+    elif task.key == "application_selection":
+        _expand_applications(wf, task)
     elif task.key == "compile_report":
         wf.report = (task.output or {}).get("report")
         wf.save(update_fields=["report", "updated_at"])
@@ -481,9 +498,11 @@ def _expand_matching(wf: AgentWorkflow, prefilter: AgentTask) -> None:
         str(pk)
         for pk in AgentTask.objects.filter(workflow=wf, key__startswith="tailor_resume:").values_list("pk", flat=True)
     ]
+    queue = [str(pk) for pk in AgentTask.objects.filter(workflow=wf, key="approval_queue").values_list("pk", flat=True)]
     qa.depends_on = [
         str(prefilter.pk),
         *batch_ids,
+        *queue,
         *([str(selection.pk)] if selection is not None else []),
         *tailoring,
     ]
@@ -510,7 +529,39 @@ def _expand_tailoring(wf: AgentWorkflow, selection: AgentTask) -> None:
     existing = {str(pk) for pk in AgentTask.objects.filter(workflow=wf).values_list("pk", flat=True)}
     qa.depends_on = list(dict.fromkeys([*(d for d in qa.depends_on if d in existing), *(str(t.pk) for t in created)]))
     qa.save(update_fields=["depends_on", "updated_at"])
+    applications = AgentTask.objects.filter(workflow=wf, key="application_selection").first()
+    if applications is not None:  # applications reuse the drafts, so wait for tailoring to finish
+        applications.depends_on = [str(selection.pk), *(str(t.pk) for t in created)]
+        applications.save(update_fields=["depends_on", "updated_at"])
     wf.plan = [p for p in (wf.plan or []) if not str(p.get("key", "")).startswith("tailor_resume:")] + [
+        asdict(p) for p in planned
+    ]
+    wf.save(update_fields=["plan", "updated_at"])
+    for t in created:
+        _task_event(t)
+
+
+_APPLICATION_PREFIXES = ("prepare_application:", "cover_letter:", "application_quality:")
+
+
+def _expand_applications(wf: AgentWorkflow, selection: AgentTask) -> None:
+    """One chain per selected job; the approval queue and QA wait for the checks."""
+    existing_tasks = AgentTask.objects.filter(workflow=wf)
+    for task in existing_tasks:
+        if task.key.startswith(_APPLICATION_PREFIXES) and task.status != TaskStatus.RUNNING:
+            task.delete()
+    planned = expand_applications(list((selection.output or {}).get("selected") or []))
+    ids = {"application_selection": str(selection.pk)}
+    created = _create_tasks(wf, planned, start_order=selection.sort_order + 1, ids=ids) if planned else []
+    if created:
+        AgentTask.objects.filter(workflow=wf, sort_order__gt=selection.sort_order).exclude(
+            pk__in=[t.pk for t in created]
+        ).update(sort_order=F("sort_order") + len(created))
+    queue = AgentTask.objects.get(workflow=wf, key="approval_queue")
+    checks = [str(t.pk) for t in created if t.key.startswith("application_quality:")]
+    queue.depends_on = [str(selection.pk), *checks]
+    queue.save(update_fields=["depends_on", "updated_at"])
+    wf.plan = [p for p in (wf.plan or []) if not str(p.get("key", "")).startswith(_APPLICATION_PREFIXES)] + [
         asdict(p) for p in planned
     ]
     wf.save(update_fields=["plan", "updated_at"])

@@ -194,7 +194,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "I understood your request: Full Stack Developer and Backend Developer roles"
     )
     assert "I will search 1 source" in body["assistant_message"]["content"]
-    assert "Not available yet" in body["assistant_message"]["content"]
+    assert "Nothing will be submitted" in body["assistant_message"]["content"]
     summary = body["workflow"]
     assert summary["intent"]["roles"] == ["Full Stack Developer", "Backend Developer"]
     assert summary["intent_source"] == "rules"  # the mock provider runs the rules; never labeled as a model
@@ -225,8 +225,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
         "later_steps": "skipped",
     }
     by_key = tasks_by_key(wf)
-    assert by_key["outcome:prepare_applications"]["status"] == "skipped"
-    assert by_key["outcome:prepare_applications"]["summary"] == "Coming soon"
+    assert by_key["approval_queue"]["status"] == "completed"
     assert by_key["match:batch-1"]["status"] == "completed"
     assert wf["progress"]["completed"] == wf["progress"]["total"]
 
@@ -236,7 +235,7 @@ def test_chat_runs_full_workflow_with_report(client: APIClient, facts: dict[str,
     assert report["interpretation"]["roles"] == ["Full Stack Developer", "Backend Developer"]
     assert report["qa"]["passed"] is True, report["qa"]
     assert {c["name"] for c in report["qa"]["checks"]} >= {"verified_facts_only", "intent_locations", "scores_in_range"}
-    assert report["skipped_outcomes"] == [{"outcome": "prepare_applications"}]
+    assert report["skipped_outcomes"] == []
     assert report["narrative_source"] == "deterministic"
     assert any("mock provider" in item for item in report["limitations"])
     assert {s["key"]: s["status"] for s in report["sources"]}["greenhouse"] == "skipped"
@@ -735,10 +734,7 @@ def test_agents_catalog(client: APIClient) -> None:
     ]
     for later in [
         "company_intelligence",
-        "cover_letter",
-        "application_preparation",
         "recruiter_outreach",
-        "application_tracking",
         "interview_preparation",
     ]:
         assert by_name[later]["enabled"] is False
@@ -773,6 +769,10 @@ def test_settings_validation(client: APIClient) -> None:
             "qa_review",
             "report_compiler",
             "resume_tailoring",
+            "application_preparation",
+            "cover_letter",
+            "application_quality",
+            "application_tracking",
         ],
         "enabled_sources": [],
         "max_jobs_per_run": 50,
@@ -782,12 +782,14 @@ def test_settings_validation(client: APIClient) -> None:
         "daily_token_budget": 200000,
         "concurrency": 4,
         "max_tailored_resumes": 3,
+        "max_applications_per_workflow": 3,
     }
     bad = [
+        {"max_applications_per_workflow": 11},
         {"max_jobs_per_run": 201},
         {"concurrency": 9},
         {"min_match_score": 101},
-        {"enabled_agents": ["cover_letter", *current["enabled_agents"]]},
+        {"enabled_agents": ["recruiter_outreach", *current["enabled_agents"]]},
         {"max_tailored_resumes": 11},
         {"max_tailored_resumes": -1},
         {"enabled_agents": ["job_matching"]},

@@ -190,6 +190,7 @@ class AgentSettings(OwnedModel):
     daily_token_budget = models.PositiveIntegerField(default=200_000)
     concurrency = models.PositiveSmallIntegerField(default=4)
     max_tailored_resumes = models.PositiveSmallIntegerField(default=3)  # 0-10; 0 turns tailoring off
+    max_applications_per_workflow = models.PositiveSmallIntegerField(default=3)  # 0-10
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["owner"], name="one_agent_settings_per_user")]

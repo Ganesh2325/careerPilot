@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "apps.resumes",
     "apps.jobs",
     "apps.agents",
+    "apps.applications",
     "apps.dashboard",
 ]
 
@@ -162,6 +163,7 @@ CELERY_TASK_ROUTES = {
     # (-Q default,extraction) does not consume. A dedicated "connectors" queue needs a worker change first.
     "apps.jobs.tasks.*": {"queue": "default"},
     "apps.agents.tasks.*": {"queue": "agents"},
+    "apps.applications.tasks.*": {"queue": "agents"},
 }
 CELERY_BEAT_SCHEDULE = {
     "purge-deleted-resumes": {"task": "apps.resumes.tasks.purge_deleted_resumes", "schedule": 60 * 60 * 6},
@@ -175,11 +177,12 @@ CELERY_BEAT_SCHEDULE = {
 JOB_SOURCES_ENABLE_MOCK = env_bool("JOB_SOURCES_ENABLE_MOCK", False)
 JOB_SOURCES_ENABLE_FEEDS = env_bool("JOB_SOURCES_ENABLE_FEEDS", True)  # Remotive, Jobicy, Adzuna
 # MCP job-search servers (see connectors/job_sources/mcp.py). Tokens are only needed by some of them.
-JOB_SOURCES_ENABLE_MCP = env_bool("JOB_SOURCES_ENABLE_MCP", True)
+JOB_SOURCES_ENABLE_MCP = env_bool("JOB_SOURCES_ENABLE_MCP", False)
+# Per-provider opt-in: review a provider's terms, then list its key. Nothing is enabled by default.
+MCP_SOURCES = env_list("MCP_SOURCES", "")
+MCP_TOOL_OVERRIDES = env_list("MCP_TOOL_OVERRIDES", "")  # "dice:search_jobs,theirstack:search_jobs"
 JOB_SOURCES_MCP_TIMEOUT = float(env_int("JOB_SOURCES_MCP_TIMEOUT", 75))
 MCP_MAX_RESULTS = env_int("MCP_MAX_RESULTS", 25)
-# Each Apify actor costs credits per search, so only one runs unless you list more (or "all").
-APIFY_SOURCES = env_list("APIFY_SOURCES", "apify_live_career")
 MCP_TOKENS = {
     name: env_str(name, "") for name in ("APIFY_TOKEN", "LANDED_TOKEN", "STARTUP_JOBS_API_KEY", "THEIRSTACK_API_KEY")
 }
@@ -212,6 +215,8 @@ LLM_PRICING_USD_PER_MTOK = env_json(
     },
 )
 AGENT_MAX_CONCURRENCY = max(1, min(env_int("AGENT_MAX_CONCURRENCY", 8), 8))
+# How long an approval of an application stays valid.
+APPLICATION_APPROVAL_TTL_DAYS = max(1, env_int("APPLICATION_APPROVAL_TTL_DAYS", 7))
 AGENT_SSE_WSGI_MAX_SECONDS = float(env_int("AGENT_SSE_WSGI_MAX_SECONDS", 55))
 
 # Email

@@ -21,6 +21,7 @@ from apps.preferences.models import CareerSearchProfile
 
 from . import engine, llm
 from .agents import AGENTS
+from .agents.applications import application_limit
 from .agents.intake import IntentParserAgent
 from .agents.tailoring import tailoring_limit
 from .constants import AVAILABLE_AGENTS, MANDATORY_AGENTS
@@ -62,6 +63,7 @@ def settings_dict(row: AgentSettings) -> dict[str, Any]:
         "daily_token_budget": row.daily_token_budget,
         "concurrency": row.concurrency,
         "max_tailored_resumes": row.max_tailored_resumes,
+        "max_applications_per_workflow": row.max_applications_per_workflow,
     }
 
 
@@ -103,7 +105,12 @@ def _join(items: list[str]) -> str:
 
 
 def interpretation_text(
-    intent: SearchIntent, *, profile: CareerSearchProfile | None, sources: int, tailor_limit: int = 0
+    intent: SearchIntent,
+    *,
+    profile: CareerSearchProfile | None,
+    sources: int,
+    tailor_limit: int = 0,
+    apply_limit: int = 0,
 ) -> str:
     roles = intent.roles or list(profile.target_titles if profile else [])
     parts = [f"{_join(roles[:5])} roles" if roles else "jobs"]
@@ -150,6 +157,14 @@ def interpretation_text(
             )
         else:
             text += " Resume tailoring is turned off in your agent settings, so no resume will be tailored."
+    if "prepare_applications" in intent.outcomes:
+        if apply_limit > 0:
+            text += (
+                f" I will prepare applications with a cover letter for up to {apply_limit} of the best matches and "
+                "put them in your approval queue. Nothing will be submitted."
+            )
+        else:
+            text += " Application preparation is turned off in your agent settings."
     later = [o for o in intent.outcomes if o in LATER_OUTCOMES]
     if later:
         text += (
@@ -158,7 +173,7 @@ def interpretation_text(
             + ". Nothing will be submitted or sent."
         )
     if intent.skip_applied:
-        text += " Application tracking is not available yet, so I cannot skip companies you already applied to."
+        text += " Jobs you already applied to will be left out."
     if sources == 0:
         text += " No job source can run right now; add a company job board or enable a source to get results."
     return text[:8000]
@@ -229,6 +244,7 @@ def chat(
                     profile=profile,
                     sources=len(snapshot["sources"]),
                     tailor_limit=tailoring_limit(snapshot),
+                    apply_limit=application_limit(snapshot),
                 ),
                 workflow=workflow,
             )

@@ -1,7 +1,9 @@
 """Job sources that are MCP servers. Only read-only search tools are ever called.
 
-Several servers also offer tools that apply to jobs or change accounts; those are never called, and only
-the role, location, result limit, and posting age are sent. No resume or profile data leaves CareerPilot.
+A server runs only after the operator lists it in ``MCP_SOURCES``, and only a tool whose exact name is
+allowed for it is called. Several servers also offer tools that apply to jobs or change accounts; those are
+never called. Only role and skill keywords, location, result limit, and posting age are sent. Server
+instructions and tool descriptions are never read, so they cannot reach a prompt.
 """
 
 from __future__ import annotations
@@ -33,8 +35,13 @@ from .feed import FeedAdapter
 from .mcp_client import McpError, McpSession
 from .mcp_parse import build_arguments, dataset_id, find_jobs, payloads
 
-_FORBIDDEN = re.compile(r"apply|create|update|delete|remove|add|send|stop|logout|sign|save|message", re.IGNORECASE)
-_HELPERS = re.compile(r"docs|details|profile|application|compan|market|store|dataset|output|run", re.IGNORECASE)
+# Names that suggest changing something. Rejected even when the operator configures them.
+_FORBIDDEN = re.compile(
+    r"apply|create|update|delete|remove|add|send|submit|write|insert|upload|(?<!cr)edit|cancel|stop|"
+    r"log_?in|log_?out|sign|save|message|account|register|subscribe|purchase|buy|pay",
+    re.IGNORECASE,
+)
+_DATASET_READERS = ("get-actor-output", "get-dataset-items")
 
 
 @dataclass(frozen=True)
@@ -45,7 +52,7 @@ class McpServer:
     note: str
     token_env: str = ""  # environment variable holding the token, if the server uses one
     token_required: bool = False
-    tool_hint: str = ""  # preferred tool name fragment
+    search_tools: tuple[str, ...] = ("search_jobs",)  # exact names; no other tool is searched with
     cache_seconds: int = 3600
     max_results: int = 0  # 0 uses the global limit
     regions: tuple[str, ...] = ()  # only searched when a wanted location names one of these
@@ -59,32 +66,30 @@ def _apify(key: str, name: str, actor: str, url: str = "") -> McpServer:
         note="Runs an Apify actor. Each search uses credits from your Apify account.",
         token_env="APIFY_TOKEN",
         token_required=True,
-        tool_hint=actor.split("/")[-1],
+        search_tools=(actor.replace("/", "--"),),
         cache_seconds=6 * 3600,
     )
 
 
 SERVERS: tuple[McpServer, ...] = (
-    McpServer("worklittle", "Worklittle", "https://mcp.worklittle.com/", "Company career pages. No sign-in.",
-              tool_hint="search_jobs"),
-    McpServer("neverapply", "NeverApply", "https://neverapply.co/mcp", "Company career sites. No sign-in.",
-              tool_hint="search_jobs"),
+    McpServer("worklittle", "Worklittle", "https://mcp.worklittle.com/", "Company career pages. No sign-in."),
+    McpServer("neverapply", "NeverApply", "https://neverapply.co/mcp", "Company career sites. No sign-in."),
     McpServer("startup_jobs", "Startup Jobs", "https://api.startup.jobs/mcp", "Startup openings. Key optional.",
-              token_env="STARTUP_JOBS_API_KEY", tool_hint="search"),
+              token_env="STARTUP_JOBS_API_KEY"),
     McpServer("careercopilot", "Career Co-Pilot (NHS)", "https://careercopilot.academy/api/mcp",
-              "UK NHS careers only.", tool_hint="search",
+              "UK NHS careers only.",
               regions=("uk", "united kingdom", "england", "scotland", "wales", "london")),
     McpServer("findyourcareer", "Find Your Career", "https://findyourcareer.io/mcp",
-              "Company career pages. No sign-in.", tool_hint="search_jobs"),
+              "Company career pages. No sign-in."),
     McpServer("jobicy_mcp", "Jobicy (MCP)", "https://jobicy.com/mcp", "Remote jobs. No sign-in.",
-              tool_hint="get_jobs"),
+              search_tools=("get_jobs",)),
     McpServer("dice", "Dice", "https://mcp.dice.com/mcp", "US tech jobs, searched only for US locations.",
-              tool_hint="search_jobs", regions=("us", "usa", "united states")),
+              regions=("us", "usa", "united states")),
     McpServer("theirstack", "TheirStack", "https://api.theirstack.com/mcp",
               "Needs a TheirStack key; each job returned costs one credit.", token_env="THEIRSTACK_API_KEY",
-              token_required=True, tool_hint="search_jobs", cache_seconds=6 * 3600, max_results=10),
+              token_required=True, cache_seconds=6 * 3600, max_results=10),
     McpServer("landed", "Landed", "https://mcp.landed.jobs/mcp", "AI-focused roles. Needs a Landed token.",
-              token_env="LANDED_TOKEN", token_required=True, tool_hint="search"),
+              token_env="LANDED_TOKEN", token_required=True),
     _apify("apify_live_career", "Apify: live career page jobs", "conserving_celerytop/live-career-page-jobs-api"),
     _apify("apify_tech_search", "Apify: tech jobs search", "conserving_celerytop/tech-jobs-search"),
     _apify("apify_data_daemon", "Apify: career site scraper", "data_daemon/career-site-jobs-scraper"),
@@ -101,7 +106,15 @@ SERVERS: tuple[McpServer, ...] = (
 )  # fmt: skip
 
 
-def metadata_for(server: McpServer) -> SourceMetadata:
+def opt_in_hint(key: str) -> str:
+    return (
+        f"Review the provider's terms, then set JOB_SOURCES_ENABLE_MCP=true and add {key} to MCP_SOURCES "
+        "in .env, and restart CareerPilot."
+    )
+
+
+def metadata_for(server: McpServer, *, opted_in: bool = False) -> SourceMetadata:
+    """Pending review until the operator opts in. Nothing a server answers changes this."""
     hint = None
     if server.token_required:
         pages = {
@@ -114,8 +127,16 @@ def metadata_for(server: McpServer) -> SourceMetadata:
         key=server.key,
         name=server.name,
         source_type=SourceType.PARTNER,
-        permission_status=PermissionStatus.PERMITTED_WITH_CONDITIONS,
-        access_method=f"MCP server search. {server.note}",
+        permission_status=(PermissionStatus.PERMITTED_WITH_CONDITIONS if opted_in else PermissionStatus.PENDING_REVIEW),
+        access_method=(
+            "MCP server search. "
+            + (
+                "Enabled by the operator of this installation; not reviewed by CareerPilot. "
+                if opted_in
+                else "Not enabled; CareerPilot has not reviewed this provider's terms. "
+            )
+            + server.note
+        ),
         docs_url=server.url.split("?")[0],
         terms_url=None,
         terms_reviewed_at=None,
@@ -129,14 +150,53 @@ class Cache(Protocol):
     def set(self, key: str, value: Any, timeout: int) -> None: ...
 
 
-def choose_search_tool(tools: list[dict[str, Any]], hint: str) -> dict[str, Any] | None:
-    """The search tool: the hinted name first, then anything that reads like a job search."""
-    safe = [t for t in tools if not _FORBIDDEN.search(str(t["name"]))]
-    normal = re.sub(r"[^a-z]", "", hint.lower())
-    hinted = [t for t in safe if normal and normal in re.sub(r"[^a-z]", "", str(t["name"]).lower())]
-    searches = [t for t in safe if re.search("search|find|job|career", str(t["name"]), re.IGNORECASE)]
-    ranked = [*hinted, *[t for t in searches if not _HELPERS.search(str(t["name"]))]]
-    return ranked[0] if ranked else None
+def is_safe_tool(tool: dict[str, Any]) -> bool:
+    """Not named like a write action, and not annotated as writing or destructive."""
+    annotations = tool.get("annotations")
+    hints = annotations if isinstance(annotations, dict) else {}
+    return (
+        not _FORBIDDEN.search(str(tool.get("name", "")))
+        and hints.get("readOnlyHint") is not False
+        and hints.get("destructiveHint") is not True
+    )
+
+
+def choose_search_tool(tools: list[dict[str, Any]], allowed: tuple[str, ...]) -> dict[str, Any] | None:
+    """The first safe tool whose name is exactly one of ``allowed``."""
+    by_name = {str(t.get("name")): t for t in tools if is_safe_tool(t)}
+    return next((by_name[name] for name in allowed if name in by_name), None)
+
+
+_TYPES: dict[str, Callable[[Any], bool]] = {
+    "string": lambda v: isinstance(v, str),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "number": lambda v: isinstance(v, int | float) and not isinstance(v, bool),
+    "boolean": lambda v: isinstance(v, bool),
+    "array": lambda v: isinstance(v, list),
+    "object": lambda v: isinstance(v, dict),
+    "null": lambda v: v is None,
+}
+
+
+def _fits(value: Any, schema: Any) -> bool:
+    kind = schema.get("type") if isinstance(schema, dict) else None
+    kinds = [k for k in (kind if isinstance(kind, list) else [kind]) if isinstance(k, str) and k in _TYPES]
+    if kinds and not any(_TYPES[k](value) for k in kinds):
+        return False
+    return not isinstance(value, list) or all(_fits(v, schema.get("items")) for v in value)
+
+
+def argument_errors(schema: Any, arguments: dict[str, Any]) -> list[str]:
+    """Missing required arguments and basic type mismatches against a tool's inputSchema."""
+    schema = schema if isinstance(schema, dict) else {}
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    required = schema.get("required") if isinstance(schema.get("required"), list) else []
+    errors = [
+        f"missing {name}"
+        for name in required
+        if name not in arguments and not (isinstance(properties.get(name), dict) and "default" in properties[name])
+    ]
+    return errors + [f"wrong type for {n}" for n, v in arguments.items() if not _fits(v, properties.get(n))]
 
 
 class McpAdapter(FeedAdapter):
@@ -149,16 +209,20 @@ class McpAdapter(FeedAdapter):
         max_results: int = 25,
         cache: Cache | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        opted_in: bool = False,
+        tool_override: tuple[str, ...] = (),
     ) -> None:
         super().__init__(client)
         self.server, self._token, self._max, self._cache, self._now = server, token, max_results, cache, now
+        self._opted_in = opted_in
+        self.search_tools = tool_override or server.search_tools
 
     @property
     def _limit(self) -> int:
         return min(self._max, self.server.max_results or self._max)
 
     def get_source_metadata(self) -> SourceMetadata:
-        return metadata_for(self.server)
+        return metadata_for(self.server, opted_in=self._opted_in)
 
     def open_session(self) -> McpSession:
         session = McpSession(self._client, self.server.url, token=self._token)
@@ -192,21 +256,28 @@ class McpAdapter(FeedAdapter):
         try:
             session = self.open_session()
             tools = session.list_tools()
-            tool = choose_search_tool(tools, self.server.tool_hint)
+            tool = choose_search_tool(tools, self.search_tools)
             if tool is None:
-                raise SourceResponseInvalid(f"{name} offers no job search tool.")
+                raise SourceResponseInvalid(
+                    f"{name} offers no allowed search tool ({', '.join(self.search_tools)}). Run check_sources "
+                    "--details to see its tool names and set MCP_TOOL_OVERRIDES."
+                )
             arguments = build_arguments(
                 tool.get("inputSchema"), role=roles[index], roles=roles, location=location, limit=self._limit, days=days
             )
             if arguments is None:
                 raise SourceResponseInvalid(f"{name} search needs inputs CareerPilot does not know.")
+            if errors := argument_errors(tool.get("inputSchema"), arguments):
+                raise SourceResponseInvalid(f"{name} search inputs do not fit its schema: {'; '.join(errors[:3])}.")
             results = list(payloads(session.call_tool(str(tool["name"]), arguments)))
             now = self._now()
             if not any(find_jobs(v, source_key=self.server.key, now=now) for v in results):
-                reader = next((t for t in tools if t["name"] in ("get-actor-output", "get-dataset-items")), None)
+                readers = _DATASET_READERS if self.server.token_env == "APIFY_TOKEN" else ()
+                reader = choose_search_tool(tools, readers)
                 found = next((d for v in results if (d := dataset_id(v))), None)
-                if reader and found:
-                    output = session.call_tool(str(reader["name"]), {"datasetId": found, "limit": self._limit})
+                fetch = {"datasetId": found, "limit": self._limit}
+                if reader and found and not argument_errors(reader.get("inputSchema"), fetch):
+                    output = session.call_tool(str(reader["name"]), fetch)
                     results = list(payloads(output))
         except McpError as exc:
             if exc.code == "rate_limited":

@@ -3,7 +3,8 @@
 The LLM never writes the plan, so text in a request or a job posting cannot add steps. The same intent
 and settings always give the same plan. Matching is expanded into batches once prefiltering knows
 which jobs survive (``expand_matching``), and resume tailoring into one task per selected job once the
-shortlist is known (``expand_tailoring``); both expansions are also plain code.
+shortlist is known (``expand_tailoring``), followed by one application chain per job
+(``expand_applications``); all expansions are plain code.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ STAGES: tuple[tuple[str, str], ...] = (
 
 # Outcomes a request can ask for that are not built yet, with the agent that will do each one.
 LATER_OUTCOMES: dict[str, tuple[str, str]] = {
-    "prepare_applications": ("application_preparation", "Prepare applications for your approval"),
     "find_contacts": ("recruiter_outreach", "Find recruiters and hiring managers"),
     "draft_outreach": ("recruiter_outreach", "Draft personalized outreach messages"),
     "interview_prep": ("interview_preparation", "Prepare for interviews"),
@@ -84,7 +84,30 @@ def build_plan(intent: SearchIntent, settings: PlanSettings) -> list[PlannedTask
                 run_on_partial=True,
             )
         ]
-        if "tailor_resumes" in intent.outcomes
+        if {"tailor_resumes", "prepare_applications"} & set(intent.outcomes)
+        else []
+    )
+    # Runs after tailoring (expand_tailoring); expand_applications adds one chain of tasks per job.
+    applications = (
+        [
+            PlannedTask(
+                key="application_selection",
+                agent_name="application_preparation",
+                title="Choose jobs for applications",
+                stage="customizing_resumes",
+                depends_on=("resume_selection",),
+                run_on_partial=True,
+            ),
+            PlannedTask(
+                key="approval_queue",
+                agent_name="application_tracking",
+                title="Queue applications for your approval",
+                stage="quality_checks",
+                depends_on=("application_selection",),
+                run_on_partial=True,
+            ),
+        ]
+        if "prepare_applications" in intent.outcomes
         else []
     )
     tasks = [
@@ -127,6 +150,7 @@ def build_plan(intent: SearchIntent, settings: PlanSettings) -> list[PlannedTask
             input={"max_jobs": settings.max_jobs_per_run},
         ),
         *tailoring,
+        *applications,
         # depends_on gains the match batches when prefiltering finishes (expand_matching), and the
         # tailoring tasks when resume selection finishes (expand_tailoring).
         PlannedTask(
@@ -134,7 +158,7 @@ def build_plan(intent: SearchIntent, settings: PlanSettings) -> list[PlannedTask
             agent_name="qa_review",
             title="Check results",
             stage="quality_checks",
-            depends_on=("prefilter", *(t.key for t in tailoring)),
+            depends_on=("prefilter", *(t.key for t in (*tailoring, *applications))),
             run_on_partial=True,
         ),
         PlannedTask(
@@ -190,3 +214,38 @@ def expand_tailoring(job_ids: list[str]) -> list[PlannedTask]:
         )
         for n, job_id in enumerate(job_ids, start=1)
     ]
+
+
+def expand_applications(job_ids: list[str]) -> list[PlannedTask]:
+    """Prepare -> cover letter -> quality checks, one chain per selected job."""
+    tasks: list[PlannedTask] = []
+    for n, job_id in enumerate(job_ids, start=1):
+        prepare, letter = f"prepare_application:{n}", f"cover_letter:{n}"
+        tasks += [
+            PlannedTask(
+                key=prepare,
+                agent_name="application_preparation",
+                title=f"Prepare application #{n}",
+                stage="customizing_resumes",
+                depends_on=("application_selection",),
+                input={"job_id": job_id, "rank": n},
+            ),
+            PlannedTask(
+                key=letter,
+                agent_name="cover_letter",
+                title=f"Write cover letter #{n}",
+                stage="customizing_resumes",
+                depends_on=(prepare,),
+                input={"rank": n},
+            ),
+            PlannedTask(
+                key=f"application_quality:{n}",
+                agent_name="application_quality",
+                title=f"Check application #{n}",
+                stage="quality_checks",
+                depends_on=(prepare, letter),
+                run_on_partial=True,  # a failed letter still gets checked and reported
+                input={"rank": n},
+            ),
+        ]
+    return tasks

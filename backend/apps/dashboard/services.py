@@ -10,6 +10,9 @@ from apps.accounts.models import ConsentPurpose
 from apps.accounts.services import has_consent
 from apps.agents.models import AgentWorkflow, AgentWorkflowEvent
 from apps.agents.services import get_settings as get_agent_settings
+from apps.applications import state as application_state
+from apps.applications.models import JobApplication
+from apps.applications.services import sync_approvals
 from apps.audit.models import AuditLog
 from apps.jobs.models import JobListing, UserState
 from apps.jobs.services import listings_for
@@ -59,6 +62,9 @@ ACTIVITY_LABELS = {
     "agents.workflow_failed": "Job search workflow failed",
     "agents.workflow_cancelled": "Job search workflow cancelled",
     "resume.tailored_accepted": "Tailored resume saved",
+    "applications.created": "Application draft created",
+    "applications.approved": "Application approved",
+    "applications.submission_reported": "Application marked as submitted",
 }
 WORKFLOW_EVENT_LABELS = {"workflow.report": "Search report ready"}
 WORKFLOW_METRICS = ("relevant_opportunities", "shortlisted")
@@ -123,7 +129,16 @@ def build_summary(user: Any) -> dict[str, Any]:
         actions.append({"code": "finish_onboarding", "title": "Finish onboarding", "href": "/onboarding"})
 
     min_score = get_agent_settings(user).min_match_score
+    sync_approvals(user)  # expired approvals go back to the queue
+    applications = JobApplication.objects.for_user(user)
+    interview_statuses = (application_state.INTERVIEW_SCHEDULED, application_state.INTERVIEW_COMPLETED)
     tracked = {
+        "applications_prepared": applications.filter(prepared_at__isnull=False)
+        .exclude(status=application_state.WITHDRAWN)
+        .count(),
+        "awaiting_approval": applications.filter(status=application_state.AWAITING_APPROVAL).count(),
+        "submitted": applications.filter(submitted_at__isnull=False).count(),
+        "interviews": applications.filter(status__in=interview_statuses).count(),
         "jobs_discovered": jobs_discovered,
         "relevant_opportunities": listings_for(user)
         .exclude(user_state=UserState.REJECTED)

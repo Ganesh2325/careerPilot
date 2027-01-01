@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from ai.matching.preferences import hard_filter_reason
 from ai.matching.scoring import score_job
 from apps.jobs.dedup import normalize_company
 from apps.jobs.freshness import within_days
@@ -111,7 +112,7 @@ class PrefilterAgent(Agent):
         "Removes jobs you rejected, excluded companies, closed or stale jobs, old postings, and clear "
         "seniority mismatches."
     )
-    permissions = frozenset({"jobs.read"})
+    permissions = frozenset({"jobs.read", "applications.read"})
 
     def run(self, ctx: AgentContext) -> AgentResult:
         dedup = ctx.output_of("deduplicate")
@@ -126,8 +127,16 @@ class PrefilterAgent(Agent):
         max_years = criteria.get("max_years_experience")
         kept: list[dict[str, Any]] = []
         filtered: list[dict[str, Any]] = []
+        candidate = candidate_from(profile, criteria)
+        applied: set[str] = set()
+        if criteria.get("skip_applied"):
+            applied = set(ctx.tools.call("applications.applied", job_ids=[j["id"] for j in jobs]))
         for job in jobs:
-            reason = self._reason(job, excluded, include, freshness, years, max_years, criteria.get("locations") or [])
+            reason = (
+                ("You already applied to this job." if job["id"] in applied else None)
+                or self._reason(job, excluded, include, freshness, years, max_years, criteria.get("locations") or [])
+                or hard_filter_reason(job_from(job), candidate)
+            )
             if reason:
                 filtered.append(
                     {"job_id": job["id"], "title": job["title"], "company_name": job["company_name"], "reason": reason}
@@ -148,7 +157,6 @@ class PrefilterAgent(Agent):
         kept = kept[:limit]
 
         # Rank with the deterministic score so LLM explanations go to the global shortlist only.
-        candidate = candidate_from(profile, criteria)
         scored = [
             {
                 "job_id": j["id"],
@@ -162,11 +170,9 @@ class PrefilterAgent(Agent):
             s["job_id"] for s in select_shortlist(scored, min_score=int(settings.get("min_match_score", 45)), size=size)
         ]
         limitations = []
-        if criteria.get("skip_applied"):
-            limitations.append(
-                "You asked to skip companies you already applied to. CareerPilot does not track applications yet, "
-                "so no jobs were removed for that reason."
-            )
+        undated = sum(1 for j in kept if not j["posted_at"])
+        if freshness and undated:
+            limitations.append(f"{undated} job(s) were kept although their posting date is not stated.")
         output = {
             "kept": [j["id"] for j in kept],
             "filtered_out": filtered,
@@ -195,12 +201,11 @@ class PrefilterAgent(Agent):
             return "The job is closed."
         if job["status"] == "stale":
             return "No source has confirmed this job is open in the last 7 days."
-        if freshness:
-            posted = _parse_dt(job["posted_at"])
-            if posted is None:
-                return f"The posting date is unknown, and you asked for jobs from the last {freshness} days."
-            if not within_days(posted, freshness):
-                return f"Posted more than {freshness} days ago."
+        posted = _parse_dt(job["posted_at"])
+        if freshness and posted is not None and not within_days(posted, freshness):
+            return f"Posted more than {freshness} days ago."
+        if locations and not job["location_text"] and not location_ok(job, locations):
+            return "Location not stated by the posting, so it cannot be matched to your locations."
         if not location_ok(job, locations):
             return "Outside the locations you asked for."
         min_years = job.get("experience_min_years")
