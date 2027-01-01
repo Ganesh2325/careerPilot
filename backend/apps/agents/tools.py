@@ -33,6 +33,12 @@ PERMISSIONS: dict[str, str] = {
     "llm.generate": "Call the configured LLM provider and spend from the daily token budget",
     "documents.write_draft": "Create or reuse a draft tailored resume from verified facts (never submitted or sent)",
     "documents.read": "Read the user's draft documents and re-run their quality gates",
+    "documents.read_verified": "Read verified facts and application documents to write and check them",
+    "applications.read": "Read the user's applications",
+    "applications.create_draft": "Create a draft application for one of the user's jobs",
+    "applications.update_draft": "Change the resume and cover letter of a draft application",
+    "applications.prepare_answers": "Fill standard answers from verified facts and preferences (never confirms)",
+    "applications.request_approval": "Put a draft that passes the checks in the user's approval queue",
 }
 # Everything a search workflow may do (searching plus drafts). No scope adds submit, send, or approve.
 WORKFLOW_SCOPE = frozenset(PERMISSIONS)
@@ -215,6 +221,10 @@ def read_preferences(box: ToolBox, *, search_profile_id: str | None = None) -> d
             "excluded_technologies": list(profile.excluded_technologies),
             "salary_currency": profile.salary_currency or None,
             "min_salary": profile.min_salary,
+            "preferred_salary": profile.preferred_salary,
+            "countries": list(profile.countries),
+            "industries": list(profile.industries),
+            "company_categories": list(profile.company_categories),
             "posting_freshness_days": profile.posting_freshness_days,
             "work_authorization": profile.work_authorization,
             "requires_sponsorship": profile.requires_sponsorship,
@@ -419,3 +429,116 @@ def budget_remaining(box: ToolBox) -> int:
         row = AgentSettings.objects.for_user(box.user).first()
         budget = row.daily_token_budget if row else AgentSettings().daily_token_budget
     return max(0, int(budget) - llm.tokens_used_today(box.user))
+
+
+# Applications ----------------------------------------------------------------------------------
+# There is deliberately no tool that approves, submits, sends, or records a submission.
+
+
+def _application_state(application: Any) -> dict[str, Any]:
+    quality = application.quality or {}
+    return {
+        "application_id": str(application.pk),
+        "job_id": str(application.job_id) if application.job_id else None,
+        "reference": application.reference,
+        "title": application.job_title,
+        "company_name": application.company_name,
+        "status": application.status,
+        "readiness": application.readiness,
+        "blockers": list(quality.get("blocking_findings") or [])
+        or ([application.preparation_error] if application.preparation_error else []),
+        "duplicate_warning": application.duplicate_warning or None,
+    }
+
+
+@tool("applications.read")
+def read_applications(box: ToolBox, *, ids: list[str]) -> list[dict[str, Any]]:
+    """State of the user's applications with these ids, in the given order."""
+    from apps.applications.models import JobApplication
+
+    rows = {str(a.pk): a for a in JobApplication.objects.for_user(box.user).filter(pk__in=ids)}
+    return [_application_state(rows[i]) for i in ids if i in rows]
+
+
+@tool("applications.applied", requires={"applications.read"})
+def applied_jobs(box: ToolBox, *, job_ids: list[str]) -> list[str]:
+    """Which of these jobs the user already applied to (or may have)."""
+    from apps.applications.duplicates import applied_job_ids
+
+    return applied_job_ids(box.user, job_ids)
+
+
+@tool(
+    "applications.prepare",
+    requires={
+        "applications.create_draft",
+        "applications.update_draft",
+        "applications.prepare_answers",
+        "documents.write_draft",
+        "profile.read_verified",
+        "jobs.read",
+    },
+)
+def prepare_application(
+    box: ToolBox,
+    *,
+    job_id: str,
+    criteria: dict[str, Any],
+    use_tailoring: bool,
+    llm_records: list[Any] | None = None,
+) -> dict[str, Any]:
+    """Create a draft application and attach a resume and answers. Finished work is not redone."""
+    from apps.applications import preparation, services, state
+    from apps.core.exceptions import DomainError
+
+    try:
+        application, _ = services.create_application(
+            box.user, job_id, source=services.AGENT_SOURCE, workflow=box.workflow, criteria=criteria
+        )
+    except DomainError as exc:
+        if exc.error_code in ("already_applied", "job_closed"):
+            return {"skipped": str(exc.detail)}
+        raise
+    if application.status in state.EDITABLE:
+        return {**_application_state(application), "reused": True}
+    if application.status not in (*state.PREPARABLE, state.PREPARING):
+        return {"skipped": f"Application {application.reference} is already {application.status}."}
+    if application.status != state.PREPARING:
+        application = preparation.begin(box.user, application.pk, source=services.AGENT_SOURCE)
+    try:
+        preparation.prepare_resume_and_answers(
+            application, use_tailoring=use_tailoring, toolbox=box, llm_records=llm_records
+        )
+    except Exception:
+        preparation.fail(application, "The application could not be prepared. Retry the step.")
+        raise
+    return {**_application_state(application), "reused": False}
+
+
+@tool(
+    "applications.write_cover_letter",
+    requires={"applications.update_draft", "documents.read_verified", "jobs.read"},
+)
+def write_cover_letter(box: ToolBox, *, application_id: str, llm_records: list[Any] | None = None) -> dict[str, Any]:
+    """Draft or keep the cover letter of an application that is being prepared."""
+    from apps.applications import preparation, services, state
+
+    application = services.get_application(box.user, application_id)
+    if application.status == state.PREPARING:
+        preparation.write_cover_letter(application, toolbox=box, llm_records=llm_records)
+    letter = services.latest_letter(application)
+    return {
+        "application_id": application_id,
+        "source": letter.source if letter else None,
+        "version": letter.version if letter else None,
+        "quality_passed": letter.quality_passed if letter else None,
+    }
+
+
+@tool("applications.check", requires={"applications.request_approval", "documents.read_verified", "jobs.read"})
+def check_application(box: ToolBox, *, application_id: str) -> dict[str, Any]:
+    """Run the quality checks and queue a passing application for the user's approval."""
+    from apps.applications import preparation, services
+
+    application = services.get_application(box.user, application_id)
+    return _application_state(preparation.finish(application, source=services.AGENT_SOURCE))

@@ -21,6 +21,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
 
+from ai.matching.preferences import country_search_terms
 from ai.matching.scoring import location_matches
 from apps.audit.services import record
 from apps.core.background import run_in_background
@@ -692,11 +693,14 @@ def start_search(
         if not meta.supports_search:
             raise DomainError("source_not_searchable", f"{meta.name} cannot be searched.", details={"source": key})
 
+    titles = [*profile.target_titles, *profile.alternative_titles] if profile else []
+    if titles and profile:
+        titles += profile.required_skills  # widens the title search only
     query = {
         "search_profile_id": str(profile.pk) if profile else None,
-        "keywords": _clean_list(keywords)
-        or (_clean_list([*profile.target_titles, *profile.alternative_titles]) if profile else []),
-        "locations": _clean_list(locations) or (_clean_list(profile.locations) if profile else []),
+        "keywords": _clean_list(keywords) or _clean_list(titles),
+        "locations": _clean_list(locations)
+        or (_clean_list(profile.locations or country_search_terms(profile.countries), 40) if profile else []),
         "freshness_days": freshness_days or (profile.posting_freshness_days if profile else None),
         "sources": requested or None,
     }
@@ -737,7 +741,10 @@ def matches_query(job: NormalizedJob, query: SourceQuery, now: datetime) -> bool
         mode = detect_work_mode(job.title, job.location_text, "", hint=job.work_mode_hint)
         if not any(location_matches(job.location_text, mode, wanted) for wanted in query.locations):
             return False
-    return not (query.freshness_days and not within_days(job.posted_at, query.freshness_days, now))
+    # A posting with no stated date is kept; only a stated old date excludes it.
+    if query.freshness_days and job.posted_at is not None:
+        return within_days(job.posted_at, query.freshness_days, now)
+    return True
 
 
 def _source_result(key: str, status_: str, **extra: Any) -> dict[str, Any]:

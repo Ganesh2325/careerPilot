@@ -133,6 +133,10 @@ def _document_xml(document: ResumeDocument, *, font_size_pt: float, margin_in: f
         body.paragraph(body.run(section.title.upper()), style="Heading1")
         for item in items:
             _item(body, item, section.key)
+    return _wrap_body(body, page_w, page_h, margin), body.links
+
+
+def _wrap_body(body: _Body, page_w: int, page_h: int, margin: int) -> str:
     sect = (
         f'<w:sectPr><w:pgSz w:w="{page_w}" w:h="{page_h}"/>'
         f'<w:pgMar w:top="{margin}" w:right="{margin}" w:bottom="{margin}" w:left="{margin}" '
@@ -142,7 +146,7 @@ def _document_xml(document: ResumeDocument, *, font_size_pt: float, margin_in: f
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         f'<w:document xmlns:w="{W_NS}" xmlns:r="{R_NS}"><w:body>{"".join(body.parts)}{sect}</w:body></w:document>'
     )
-    return xml, body.links
+    return xml
 
 
 def _styles_xml(font_size_pt: float) -> str:
@@ -235,6 +239,28 @@ def render_docx(
     if document.page_size not in PAGE_SIZES_PT:
         raise ValueError("Unknown page size.")
     body, links = _document_xml(document, font_size_pt=font_size_pt, margin_in=margin_in)
+    return _package(body, links, font_size_pt=font_size_pt, title=title, author=author)
+
+
+def letter_docx(
+    lines: list[str],
+    *,
+    page_size: str,
+    font_size_pt: float,
+    margin_in: float,
+    title: str,
+    author: str | None = None,
+) -> bytes:
+    """One paragraph per line of plain text."""
+    page_w, page_h = _DOCX_PAGE.get(page_size, _DOCX_PAGE["A4"])
+    margin = round(margin_in * 1440)
+    body = _Body(font_size_pt, page_w - 2 * margin)
+    for line in lines:
+        body.paragraph(body.run(line) if line else "")
+    return _package(_wrap_body(body, page_w, page_h, margin), [], font_size_pt=font_size_pt, title=title, author=author)
+
+
+def _package(body: str, links: list[str], *, font_size_pt: float, title: str, author: str | None) -> bytes:
     doc_rels = [
         (
             "rIdStyles",

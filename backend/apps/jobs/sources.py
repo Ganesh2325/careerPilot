@@ -16,6 +16,7 @@ from django.core.cache import cache
 from common.security.url_safety import Resolver, system_resolver
 from connectors.http import SafeHttpClient, Transport
 from connectors.job_sources.base import JobSourceAdapter
+from connectors.job_sources.mcp import SERVERS, McpAdapter
 from connectors.job_sources.registry import ALL_METADATA, SourceRegistry, build_registry
 
 
@@ -79,9 +80,33 @@ def get_registry() -> SourceRegistry:
         mcp_tokens=settings.MCP_TOKENS,
         mcp_client=mcp_client(),
         mcp_max_results=settings.MCP_MAX_RESULTS,
-        apify_sources=tuple(settings.APIFY_SOURCES),
+        mcp_sources=tuple(settings.MCP_SOURCES),
+        mcp_tool_overrides=tool_overrides(),
         cache=cache,
         extra=extra_adapters(),
+    )
+
+
+def tool_overrides() -> dict[str, tuple[str, ...]]:
+    """``MCP_TOOL_OVERRIDES`` entries ("key:tool_name") as the exact search tool names per server."""
+    found: dict[str, tuple[str, ...]] = {}
+    for entry in settings.MCP_TOOL_OVERRIDES:
+        key, _, name = entry.partition(":")
+        if key.strip() and name.strip():
+            found[key.strip()] = (*found.get(key.strip(), ()), name.strip())
+    return found
+
+
+def inspection_adapter(key: str) -> McpAdapter | None:
+    """For listing a server's tools before opting in. It is not registered, so it is never searched."""
+    server = next((s for s in SERVERS if s.key == key), None)
+    if server is None:
+        return None
+    return McpAdapter(
+        mcp_client(),
+        server,
+        token=settings.MCP_TOKENS.get(server.token_env, ""),
+        tool_override=tool_overrides().get(key, ()),
     )
 
 

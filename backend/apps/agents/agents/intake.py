@@ -7,6 +7,7 @@ from typing import Any
 from django.utils import timezone
 
 from ai.intent.rules import parse_intent
+from ai.matching.preferences import country_search_terms
 from ai.prompts import load_prompt, user_request_block
 from ai.schemas.contracts import ContractError, SearchIntent
 
@@ -93,7 +94,7 @@ def _search_locations(locations: list[str]) -> list[str]:
             out.extend(["Delhi", "Gurugram", "Noida", "NCR"])
         else:
             out.append(loc)
-    return list(dict.fromkeys(out))[:20]
+    return list(dict.fromkeys(out))[:40]
 
 
 class PreferenceLoaderAgent(Agent):
@@ -111,6 +112,13 @@ class PreferenceLoaderAgent(Agent):
         from_profile = not intent.roles
         roles = intent.roles or profile.get("target_titles") or []
         alternatives = intent.alternative_roles if intent.roles else (profile.get("alternative_titles") or [])
+        if intent.roles:
+            targets = {t.lower() for t in profile.get("target_titles") or []}
+            if targets & {r.lower() for r in intent.roles}:  # the request is this profile's search
+                alternatives = list(dict.fromkeys([*alternatives, *(profile.get("alternative_titles") or [])]))
+        # Read from the message with the rules too, so it holds whichever parser produced the intent.
+        message = getattr(ctx.workflow, "user_message", "") or ""
+        notes = [*intent.notes, *parse_intent(message).notes]
         criteria = {
             "search_profile_id": profile.get("id"),
             "search_profile_name": profile.get("name"),
@@ -119,6 +127,15 @@ class PreferenceLoaderAgent(Agent):
             "roles_from_profile": from_profile,
             "locations": intent.locations or profile.get("locations") or [],
             "work_modes": intent.work_modes or profile.get("work_modes") or [],
+            # "Prioritize remote" ranks jobs; it does not remove the others.
+            "work_modes_are_priority": bool(intent.work_modes)
+            and any(n.startswith("Prefer ") and n.endswith(" positions") for n in notes),
+            "countries": profile.get("countries") or [],
+            "excluded_technologies": profile.get("excluded_technologies") or [],
+            "industries": profile.get("industries") or [],
+            "company_categories": profile.get("company_categories") or [],
+            "target_companies": prefs["target_companies"],
+            "preferred_salary": profile.get("preferred_salary"),
             "experience_levels": intent.experience_levels or profile.get("experience_levels") or [],
             "max_years_experience": intent.max_years_experience,
             "freshness_days": intent.freshness_days or profile.get("posting_freshness_days"),
@@ -135,9 +152,11 @@ class PreferenceLoaderAgent(Agent):
             "skip_applied": intent.skip_applied,
             "notes": intent.notes,
         }
+        # Wanted skills only widen a title search; on their own they would narrow an open one.
+        skills = criteria["required_skills"] if roles else []
         search = {
-            "keywords": list(dict.fromkeys([*roles, *alternatives]))[:20],
-            "locations": _search_locations(criteria["locations"]),
+            "keywords": list(dict.fromkeys([*roles, *alternatives, *skills]))[:20],
+            "locations": _search_locations(criteria["locations"] or country_search_terms(criteria["countries"])),
             "freshness_days": criteria["freshness_days"],
         }
         origin = f"search profile {profile['name']!r}" if profile else "your request"

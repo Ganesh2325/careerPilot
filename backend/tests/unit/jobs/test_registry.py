@@ -7,6 +7,7 @@ import pytest
 from connectors.http import SafeHttpClient
 from connectors.job_sources import mock
 from connectors.job_sources.base import PermissionStatus, SourceMetadata
+from connectors.job_sources.mcp import SERVERS
 from connectors.job_sources.mock import MockAdapter
 from connectors.job_sources.registry import SourceNotPermitted, SourceRegistry, UnknownSource, build_registry
 from tests.helpers.http import FakeTransport, fake_resolver
@@ -59,6 +60,6 @@ def test_default_registry() -> None:
     client = SafeHttpClient(transport=FakeTransport(), resolver=fake_resolver())
     registry = build_registry(client, enable_mock=False)
     available = {e.metadata.key: e.available for e in registry.catalog()}
-    feeds = {"remotive": True, "jobicy": True, "adzuna": False}
+    feeds = {"remotive": True, "jobicy": True, "adzuna": False} | {s.key: False for s in SERVERS}
     assert available == {**feeds, "greenhouse": True, "lever": True, "ashby": False, "manual": True, "user_url": True}
     assert "mock" in {e.metadata.key for e in build_registry(client, enable_mock=True).catalog()}

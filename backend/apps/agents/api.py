@@ -43,6 +43,7 @@ class SettingsSerializer(serializers.Serializer):
     concurrency = serializers.IntegerField(min_value=1, max_value=8)
     # Optional so older clients can still PUT the full body they know.
     max_tailored_resumes = serializers.IntegerField(min_value=0, max_value=10, required=False)
+    max_applications_per_workflow = serializers.IntegerField(min_value=0, max_value=10, required=False)
 
 
 class AfterSerializer(serializers.Serializer):

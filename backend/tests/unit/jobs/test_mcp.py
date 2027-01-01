@@ -84,7 +84,9 @@ def test_search_calls_only_the_search_tool_and_parses_jobs(sse: bool) -> None:
 
 def test_token_is_sent_as_a_header() -> None:
     server = FakeServer()
-    adapter(server, "apify_magnova", token="secret-token").search_jobs(SourceQuery(keywords=("Developer",)))
+    adapter(server, "apify_magnova", token="secret-token", tool_override=("search_jobs",)).search_jobs(
+        SourceQuery(keywords=("Developer",))
+    )
     assert server.requests[0][1]["Authorization"] == "Bearer secret-token"
 
 
@@ -96,7 +98,7 @@ def test_sign_in_requirement_is_reported() -> None:
 
 def test_tools_that_change_things_are_never_chosen() -> None:
     tools = [{"name": n} for n in ("apply_for_job", "create_resume", "update_my_profile", "add_applied_job")]
-    assert choose_search_tool(tools, "apply") is None
+    assert choose_search_tool(tools, tuple(t["name"] for t in tools)) is None
 
 
 def test_arguments_follow_the_tool_schema() -> None:
@@ -113,12 +115,13 @@ def test_non_web_links_are_ignored() -> None:
 
 def test_token_sources_need_their_token() -> None:
     client = SafeHttpClient(transport=FakeServer(), resolver=fake_resolver())
-    keyless = build_registry(client, enable_mock=False, enable_mcp=True)
+    everything = tuple(s.key for s in SERVERS)
+    keyless = build_registry(client, enable_mock=False, enable_mcp=True, mcp_sources=everything)
     assert keyless.is_enabled("worklittle")
     assert not keyless.is_enabled("apify_magnova")
     assert not keyless.is_enabled("landed")
     keyed = build_registry(
-        client, enable_mock=False, enable_mcp=True, mcp_tokens={"APIFY_TOKEN": "t"}, apify_sources=("all",)
+        client, enable_mock=False, enable_mcp=True, mcp_tokens={"APIFY_TOKEN": "t"}, mcp_sources=everything
     )
     assert all(keyed.is_enabled(s.key) for s in SERVERS if s.token_env == "APIFY_TOKEN")
 
@@ -129,13 +132,14 @@ def test_region_limited_server_is_not_called_for_other_countries() -> None:
     assert server.requests == []
 
 
-def test_only_listed_apify_sources_run() -> None:
+def test_only_listed_sources_run() -> None:
     client = SafeHttpClient(transport=FakeServer(), resolver=fake_resolver())
     registry = build_registry(
-        client, enable_mock=False, enable_mcp=True, mcp_tokens={"APIFY_TOKEN": "t"}, apify_sources=("apify_magnova",)
+        client, enable_mock=False, enable_mcp=True, mcp_tokens={"APIFY_TOKEN": "t"}, mcp_sources=("apify_magnova",)
     )
     assert registry.is_enabled("apify_magnova")
     assert not registry.is_enabled("apify_listapal")
+    assert not registry.is_enabled("worklittle")
 
 
 def test_country_code_and_age_filters_are_sent_when_supported() -> None:

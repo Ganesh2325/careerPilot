@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from .applications import (
+    ApplicationPreparationAgent,
+    ApplicationQualityAgent,
+    ApplicationTrackingAgent,
+    CoverLetterAgent,
+)
 from .base import Agent, AgentContext, AgentResult, catalog_entry
 from .discovery import DeduplicationAgent, JobDiscoveryAgent, PrefilterAgent
 from .intake import IntentParserAgent, PreferenceLoaderAgent, ProfileLoaderAgent
@@ -22,6 +28,10 @@ AGENTS: dict[str, Agent] = {
         PrefilterAgent(),
         JobMatchingAgent(),
         ResumeTailoringAgent(),
+        ApplicationPreparationAgent(),
+        CoverLetterAgent(),
+        ApplicationQualityAgent(),
+        ApplicationTrackingAgent(),
         QAReviewAgent(),
         ReportCompilerAgent(),
     )
@@ -37,32 +47,11 @@ LATER_AGENTS: tuple[dict[str, Any], ...] = (
         "timeout_s": 120,
     },
     {
-        "name": "cover_letter",
-        "title": "Cover letter",
-        "description": "Drafts cover letters from verified facts and cited company research.",
-        "kind": "llm",
-        "timeout_s": 90,
-    },
-    {
-        "name": "application_preparation",
-        "title": "Application preparation",
-        "description": "Prepares application packages for your per-application approval.",
-        "kind": "hybrid",
-        "timeout_s": 90,
-    },
-    {
         "name": "recruiter_outreach",
         "title": "Recruiter outreach",
         "description": "Finds public recruiter contacts and drafts messages. Never sends anything.",
         "kind": "llm",
         "timeout_s": 60,
-    },
-    {
-        "name": "application_tracking",
-        "title": "Application tracking",
-        "description": "Tracks application status through a server-side state machine.",
-        "kind": "deterministic",
-        "timeout_s": 10,
     },
     {
         "name": "interview_preparation",

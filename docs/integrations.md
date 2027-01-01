@@ -114,9 +114,38 @@ Jobs typed in by the user (`POST /jobs/manual/`). Nothing is fetched. Status sta
 
 ## MCP job-search servers
 
-`connectors/job_sources/mcp.py` searches jobs through MCP servers (Streamable HTTP). CareerPilot calls only search
-tools, never apply, profile, or account tools, and sends only the role, location, result limit, and posting age.
-Results pass the same title, location, and freshness filters, deduplication, and matching as every other source.
+`connectors/job_sources/mcp.py` searches jobs through MCP servers (Streamable HTTP). They are **off by default**.
+CareerPilot has not reviewed any provider's terms.
+
+### Turning a server on
+
+1. List its tools without calling any: `python manage.py check_sources --inspect <key>` (only `tools/list`; a
+   server that needs a token needs it set first).
+2. Review the provider's terms.
+3. Set `JOB_SOURCES_ENABLE_MCP=true` and add the key to `MCP_SOURCES`. There is no "all" value.
+
+Until then the source catalog shows the server as unavailable, `pending_review`, with a setup hint. After opt-in it
+shows `permitted_with_conditions`, and the access method says the operator enabled it and CareerPilot did not review
+it. A successful response never changes the status. `APIFY_SOURCES` was removed; list `apify_*` keys in `MCP_SOURCES`.
+
+### Which tool is called
+
+- Only a tool whose name exactly matches the server's allowed search tool is called: `search_jobs` for
+  `worklittle` and `neverapply`, `get_jobs` for `jobicy_mcp`. For `startup_jobs`, `careercopilot`,
+  `findyourcareer`, `dice`, `theirstack`, and `landed`, `search_jobs` is an unconfirmed guess. For `apify_*` the
+  guess is Apify's actor form `<owner>--<actor>` (`apify_nswk`: `career-site-jobs`).
+- If a guess is wrong the source fails visibly. Find the real name with `check_sources --inspect <key>` or
+  `check_sources --details`, and set `MCP_TOOL_OVERRIDES` (e.g. `dice:search_jobs,theirstack:search_jobs`). An
+  override replaces the built-in name.
+- Names suggesting write, delete, update, send, apply, submit, or account actions are rejected even if configured,
+  as are tools annotated `readOnlyHint=false` or `destructiveHint=true`. If a provider annotates its search tool
+  that way, it cannot be used.
+- Apify only: a large result is read back with `get-actor-output` or `get-dataset-items`, under the same rejections.
+- Required arguments and basic types are checked against the tool's `inputSchema` before the call.
+- Server instructions and tool descriptions are ignored and never enter a prompt.
+
+Only role and skill keywords, location, result limit, and posting age are sent. Results pass the same title,
+location, and freshness filters, deduplication, and matching as every other source.
 
 | Key | Server | Needs |
 |---|---|---|
@@ -129,9 +158,9 @@ Results pass the same title, location, and freshness filters, deduplication, and
 | `jobicy_mcp` | https://jobicy.com/mcp | Nothing (same listings as the `jobicy` feed; duplicates are merged) |
 | `dice` | https://mcp.dice.com/mcp | Nothing; US tech jobs, searched only for US locations |
 | `theirstack` | https://api.theirstack.com/mcp | `THEIRSTACK_API_KEY`; one credit per job returned, capped at 10 |
-| `apify_*` (12) | Apify actors | `APIFY_TOKEN` (spends credits) and listing in `APIFY_SOURCES` |
+| `apify_*` (12) | Apify actors | `APIFY_TOKEN` (spends credits) |
 
-Run `python manage.py check_sources --details` to see which servers answer and which tools they offer.
+Run `python manage.py check_sources --details` to see which opted-in servers answer and which tools they offer.
 
 Verification: tool names and sign-in rules for Worklittle, NeverApply, and Landed come from their GitHub READMEs.
 The other servers' docs could not be opened from the build sandbox. No server has been called for real, so argument

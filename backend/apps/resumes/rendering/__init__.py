@@ -20,6 +20,7 @@ from .document import (
 )
 from .docx import render_docx
 from .layout import FIT_STEPS, MIN_FONT_PT, MIN_MARGIN_IN, Layout, fit, layout_document
+from .letter import layout_letter, render_letter_docx
 from .pdf import render_pdf
 from .text import render_text
 
@@ -45,7 +46,9 @@ __all__ = [
     "Summary",
     "fit",
     "layout_document",
+    "layout_letter",
     "render_docx",
+    "render_letter_docx",
     "render_pdf",
     "render_text",
 ]

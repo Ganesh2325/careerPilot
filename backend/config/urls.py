@@ -17,6 +17,7 @@ api_v1 = [
     path("resumes/", include("apps.resumes.urls")),
     path("jobs/", include("apps.jobs.urls")),
     path("agent/", include("apps.agents.urls")),
+    path("applications/", include("apps.applications.urls")),
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
     path("health/live/", LiveView.as_view(), name="health-live"),
     path("health/ready/", ReadyView.as_view(), name="health-ready"),

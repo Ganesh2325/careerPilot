@@ -41,7 +41,7 @@ DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_version = "3.11"
 strict = true
 warn_unused_ignores = true
-packages = ["ai", "common", "apps.resumes.extraction", "apps.resumes.rendering", "apps.resumes.tailoring", "apps.jobs.dedup", "apps.jobs.freshness", "apps.jobs.normalize", "connectors"]
+packages = ["ai", "common", "apps.resumes.extraction", "apps.resumes.rendering", "apps.resumes.tailoring", "apps.jobs.dedup", "apps.jobs.freshness", "apps.jobs.normalize", "connectors", "apps.applications.state", "apps.applications.questions", "apps.applications.cover_letter"]
 
 [[tool.mypy.overrides]]
 module = ["pypdf", "pypdf.*"]

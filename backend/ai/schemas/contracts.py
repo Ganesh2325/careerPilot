@@ -121,9 +121,24 @@ RESUME_REWRITES_SCHEMA: dict[str, Any] = {
     "required": ["rewrites"],
 }
 
+# An AI-drafted cover letter. Code validates the text against the verified facts before it is used.
+COVER_LETTER_SCHEMA: dict[str, Any] = {
+    "title": "CoverLetterDraft",
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {"text": {"type": "string", "maxLength": 3000}},
+    "required": ["text"],
+}
+
 SCHEMAS: dict[str, dict[str, Any]] = {
     s["title"]: s
-    for s in (SEARCH_INTENT_SCHEMA, MATCH_EXPLANATION_SCHEMA, REPORT_NARRATIVE_SCHEMA, RESUME_REWRITES_SCHEMA)
+    for s in (
+        SEARCH_INTENT_SCHEMA,
+        MATCH_EXPLANATION_SCHEMA,
+        REPORT_NARRATIVE_SCHEMA,
+        RESUME_REWRITES_SCHEMA,
+        COVER_LETTER_SCHEMA,
+    )
 }
 for _schema in SCHEMAS.values():
     check_schema(_schema)

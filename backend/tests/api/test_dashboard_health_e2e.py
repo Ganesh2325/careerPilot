@@ -20,7 +20,8 @@ def test_new_user_dashboard_shows_next_actions_and_untracked_metrics(make_user) 
     assert summary["pipeline"]["jobs_discovered"] == {"value": 0, "tracked": True}
     assert summary["pipeline"]["shortlisted"] == {"value": 0, "tracked": True}
     assert summary["pipeline"]["relevant_opportunities"] == {"value": 0, "tracked": True}
-    assert summary["pipeline"]["applications_prepared"] == {"value": None, "tracked": False}
+    assert summary["pipeline"]["applications_prepared"] == {"value": 0, "tracked": True}
+    assert summary["pipeline"]["upcoming_follow_ups"] == {"value": None, "tracked": False}
     assert summary["resumes"] == {"count": 0, "latest_extraction_status": None, "tailored": 0}
 
 

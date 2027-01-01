@@ -183,6 +183,7 @@ class SourceSerializer(serializers.Serializer):
     requires_board_token = serializers.BooleanField()
     available = serializers.BooleanField()
     is_mock = serializers.BooleanField()
+    setup_hint = serializers.CharField(allow_null=True)
 
 
 class BoardSubscriptionSerializer(serializers.ModelSerializer):

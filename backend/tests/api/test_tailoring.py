@@ -496,7 +496,7 @@ def test_accept_saves_a_tailored_version_and_leaves_the_upload_untouched(
     summary = client.get("/api/v1/dashboard/summary/").json()
     assert summary["resumes"]["tailored"] == 2
     assert summary["resumes"]["count"] == 1  # uploads only
-    assert summary["pipeline"]["applications_prepared"]["tracked"] is False
+    assert summary["pipeline"]["applications_prepared"] == {"value": 0, "tracked": True}
 
 
 def test_accept_is_blocked_when_a_block_gate_fails(
@@ -679,7 +679,7 @@ def test_orchestrator_tailors_resumes_for_top_matches(client: APIClient, user: U
     assert all(by_key[k]["depends_on"] == [selection["id"]] for k in tailor_keys)
     qa = by_key["qa_review"]
     assert set(qa["depends_on"]) >= {by_key[k]["id"] for k in tailor_keys} | {selection["id"]}
-    assert by_key["outcome:prepare_applications"]["status"] == "skipped"  # not built yet
+    assert by_key["approval_queue"]["status"] == "completed"
 
     report = wf["report"]
     documents = report["documents"]
@@ -697,7 +697,7 @@ def test_orchestrator_tailors_resumes_for_top_matches(client: APIClient, user: U
     assert checks["documents_quality_gates"]["passed"] is True
     failed = [c for c in report["qa"]["checks"] if not c["passed"]]
     assert report["qa"]["passed"] is True, failed
-    assert report["skipped_outcomes"] == [{"outcome": "prepare_applications"}]
+    assert report["skipped_outcomes"] == []
     generations = ResumeGeneration.objects.filter(owner=user)
     assert generations.count() == len(documents)
     assert all(str(g.workflow_id) == wf["id"] for g in generations)

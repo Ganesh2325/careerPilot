@@ -82,6 +82,8 @@ class JobInput:
     salary_max: int | None = None
     salary_currency: str | None = None
     salary_period: str | None = None
+    company_name: str = ""
+    posted_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,17 @@ class CandidateInput:
     salary_currency: str | None = None
     work_authorization: str = ""
     requires_sponsorship: bool | None = None
+    # Search preferences (see preferences.py). None of these are skills the candidate has.
+    wanted_skills: tuple[str, ...] = ()
+    excluded_technologies: tuple[str, ...] = ()
+    countries: tuple[str, ...] = ()
+    target_companies: tuple[str, ...] = ()
+    industries: tuple[str, ...] = ()
+    company_categories: tuple[str, ...] = ()
+    experience_levels: tuple[str, ...] = ()
+    preferred_salary: int | None = None
+    freshness_days: int | None = None
+    work_modes_are_priority: bool = False
 
     @property
     def years(self) -> float | None:
@@ -330,6 +343,7 @@ class SplitDescription:
     preferred: list[str]
     responsibilities_text: str
     has_sections: bool
+    required_text: str = ""
 
 
 def split_requirements(description: str, title: str = "", listed_skills: tuple[str, ...] = ()) -> SplitDescription:
@@ -338,6 +352,7 @@ def split_requirements(description: str, title: str = "", listed_skills: tuple[s
     required: dict[str, None] = {}
     preferred: dict[str, None] = {}
     responsibilities: list[str] = []
+    required_lines: list[str] = []
     mode = "none"
     has_sections = False
     for raw in text.splitlines():
@@ -353,6 +368,8 @@ def split_requirements(description: str, title: str = "", listed_skills: tuple[s
             mode, has_sections = "responsibilities", True
         for sentence in re.split(r"(?<=[.!?;])\s+", line):
             target = preferred if mode == "preferred" or _PREFERRED_INLINE.search(sentence) else required
+            if target is required:
+                required_lines.append(sentence)
             for s in _skills_in(sentence):
                 target.setdefault(s, None)
         if mode in {"responsibilities", "none"}:
@@ -362,7 +379,7 @@ def split_requirements(description: str, title: str = "", listed_skills: tuple[s
             required.setdefault(s, None)
     req = list(required)
     pref = [s for s in preferred if s not in required]
-    return SplitDescription(req, pref, "\n".join(responsibilities), has_sections)
+    return SplitDescription(req, pref, "\n".join(responsibilities), has_sections, "\n".join(required_lines))
 
 
 # Scoring ---------------------------------------------------------------------------------------
@@ -420,22 +437,6 @@ def location_matches(job_location: str, job_work_mode: str, wanted: str) -> bool
     return bool(want) and want in place
 
 
-def _employment_key(text: str | None) -> str | None:
-    if not text:
-        return None
-    t = text.lower()
-    for key, words in (
-        ("internship", ("intern",)),
-        ("part_time", ("part-time", "part time")),
-        ("contract", ("contract", "freelance", "temporary")),
-        ("apprenticeship", ("apprentice",)),
-        ("full_time", ("full-time", "full time", "permanent", "fulltime")),
-    ):
-        if any(w in t for w in words):
-            return key
-    return None
-
-
 def _experience_component(job: JobInput, candidate: CandidateInput) -> tuple[float, dict[str, Any], list[str]]:
     years = candidate.years
     low, high = job.experience_min_years, job.experience_max_years
@@ -490,6 +491,10 @@ def score_job(
     computed_at: str = "",
 ) -> dict[str, Any]:
     """Return a MatchReport dict (docs/api-reference.md). Deterministic for the same inputs."""
+    from . import preferences  # preferences builds on the helpers above
+
+    checks = preferences.evaluate(job, candidate)
+    by_preference = {c.preference: c for c in checks}
     split = split_requirements(job.description_text, job.title, job.skills)
     have = {canonical_skill(name): fact_id for name, fact_id in candidate.skills.items()}
     for ev in (*candidate.projects, *candidate.experience):
@@ -574,10 +579,16 @@ def score_job(
     if candidate.preferred_locations:
         location_fit = any(location_matches(job.location_text, job.work_mode, w) for w in candidate.preferred_locations)
         parts.append(1.0 if location_fit else 0.0)
-        loc_detail = (
-            f"{job.location_text or 'Location not stated'} "
-            f"{'matches' if location_fit else 'is outside'} your preferred locations."
-        )
+        if location_fit or job.location_text:
+            loc_detail = (
+                f"{job.location_text or 'Remote job'} "
+                f"{'matches' if location_fit else 'is outside'} your preferred locations."
+            )
+        else:
+            location_fit, loc_detail = None, "Location not stated by the posting."
+    elif country := by_preference.get("countries"):
+        location_fit = {preferences.MATCH: True, preferences.MISMATCH: False}.get(country.status)
+        loc_detail = country.detail
     else:
         loc_detail = "No location preference set."
     loc_evidence.append(loc_detail)
@@ -591,13 +602,10 @@ def score_job(
         else:
             parts.append(0.0)
             loc_evidence.append(f"Work mode {job.work_mode} is not one of your preferred modes.")
-    job_emp = _employment_key(job.employment_type)
-    if candidate.preferred_employment_types and job_emp:
-        ok = job_emp in candidate.preferred_employment_types
-        parts.append(1.0 if ok else 0.0)
-        loc_evidence.append(
-            f"Employment type {job.employment_type} {'matches' if ok else 'differs from'} your preference."
-        )
+    employment = by_preference.get("employment_types")
+    if employment and employment.status != preferences.NOT_STATED:
+        parts.append(1.0 if employment.status == preferences.MATCH else 0.0)
+        loc_evidence.append(employment.detail)
     add("location", sum(parts) / len(parts) if parts else 0.5, loc_evidence)
 
     # Optional skills
@@ -617,27 +625,17 @@ def score_job(
     add("optional_skills", opt_fraction, opt_evidence)
 
     score = round(sum(c["weight"] * c["score"] / 100 for c in components))
-    score = max(0, min(100, score))
+    preference_bonus = preferences.bonus(checks)
+    score = max(0, min(100, score + preference_bonus))
 
     # Salary (shown, not scored)
     salary: dict[str, Any] = {"fit": None, "detail": "The posting does not state a salary."}
-    job_top = job.salary_max or job.salary_min
-    if job_top is not None:
-        if candidate.min_salary is None:
-            salary = {"fit": None, "detail": "You have not set a minimum salary."}
-        elif (
-            candidate.salary_currency
-            and job.salary_currency == candidate.salary_currency
-            and job.salary_period in (None, "year")
-        ):
-            ok = job_top >= candidate.min_salary
-            salary = {
-                "fit": ok,
-                "detail": f"The stated range {'reaches' if ok else 'is below'} your minimum of "
-                f"{candidate.min_salary} {candidate.salary_currency}.",
-            }
-        else:
-            salary = {"fit": None, "detail": "The salary is in a different currency or period than your minimum."}
+    salary_check = by_preference.get("min_salary")
+    if salary_check:
+        fits = {preferences.MATCH: True, preferences.MISMATCH: False}
+        salary = {"fit": fits.get(salary_check.status), "detail": salary_check.detail}
+    elif job.salary_max is not None or job.salary_min is not None:
+        salary = {"fit": None, "detail": "You have not set a minimum salary."}
 
     # Eligibility
     concerns: list[str] = []
@@ -686,6 +684,16 @@ def score_job(
     if missing_preferred:
         reasons_against.append(f"Missing nice-to-have skills: {', '.join(missing_preferred[:5])}.")
 
+    for check in checks:
+        if check.preference in ("countries", "experience_levels", "min_salary", "posting_freshness_days"):
+            continue
+        if check.status == preferences.MATCH:
+            reasons_for.append(check.detail)
+        elif check.status == preferences.MISMATCH and check.preference != "target_companies":
+            reasons_against.append(check.detail)
+    uncertainty = preferences.eligibility_uncertainty(candidate, mentions)
+    wanted_covered, wanted_absent = preferences.wanted_coverage(job, candidate)
+
     desc_len = len(_DEMO_NOTICE.sub("", job.description_text).strip())
     if desc_len < 200 or not split.required or len(have) < 3:
         confidence = "low"
@@ -703,6 +711,12 @@ def score_job(
     explanation += f" {experience['detail']}"
     if concerns:
         explanation += " Eligibility is unclear from your profile."
+
+    def compatibility(key: str, unset: str) -> dict[str, str]:
+        found = by_preference.get(key)
+        if found:
+            return {"status": found.status, "detail": found.detail}
+        return {"status": "no_preference", "detail": unset}
 
     return {
         "job_id": job.id,
@@ -725,6 +739,22 @@ def score_job(
         "profile_version": profile_version,
         "computed_at": computed_at,
         "disclaimer": DISCLAIMER,
+        "required_skills_covered": matched_required,
+        "preferred_skills_covered": matched_preferred,
+        "wanted_skills": {"covered": wanted_covered, "not_mentioned": wanted_absent},
+        "employment": compatibility("employment_types", "No employment type preference set."),
+        "work_mode": compatibility("work_modes", "No work mode preference set."),
+        "project_evidence": [
+            {
+                "fact_id": p.fact_id,
+                "name": p.name,
+                "skills": sorted(job_skills & {canonical_skill(s) for s in p.skills}),
+            }
+            for p in relevant[:4]
+        ],
+        "eligibility_uncertainty": uncertainty,
+        "preferences": [c.to_dict() for c in checks],
+        "preference_bonus": preference_bonus,
     }
 
 

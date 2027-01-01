@@ -129,13 +129,21 @@ class QAReviewAgent(Agent):
         )
         freshness = criteria.get("freshness_days")
         stale = [
-            i for i in ids if i in jobs and freshness and not within_days(_parse_dt(jobs[i]["posted_at"]), freshness)
+            i
+            for i in ids
+            if i in jobs
+            and freshness
+            and jobs[i]["posted_at"]  # an unstated date is not a mismatch
+            and not within_days(_parse_dt(jobs[i]["posted_at"]), freshness)
         ]
+        undated = sum(1 for i in ids if i in jobs and not jobs[i]["posted_at"])
         check(
             "intent_freshness",
             not stale,
             (
-                f"All shortlisted jobs were posted in the last {freshness} days."
+                f"No shortlisted job states a date older than {freshness} days; {undated} state no date."
+                if freshness and undated
+                else f"All shortlisted jobs were posted in the last {freshness} days."
                 if freshness
                 else "No posting age limit was requested."
             )
@@ -298,6 +306,22 @@ class ReportCompilerAgent(Agent):
                     "explanation": r["explanation"],
                     "explanation_source": r["explanation_source"],
                     "confidence": r["confidence"],
+                    **{
+                        k: r[k]
+                        for k in (
+                            "required_skills_covered",
+                            "preferred_skills_covered",
+                            "wanted_skills",
+                            "experience",
+                            "location",
+                            "employment",
+                            "salary",
+                            "project_evidence",
+                            "eligibility_uncertainty",
+                            "preferences",
+                        )
+                        if k in r
+                    },
                 }
             )
         min_score = int(settings.get("min_match_score", 45))
@@ -367,6 +391,8 @@ class ReportCompilerAgent(Agent):
         )
 
         skipped_outcomes = [{"outcome": o} for o in ctx.intent.outcomes if o in LATER_OUTCOMES]
+        if any(t.key == "application_selection" for t in tasks):
+            limitations.extend(self._application_limitations(outputs, tasks))
         interpretation = {
             "roles": list(criteria.get("roles") or []),
             "locations": list(criteria.get("locations") or []),
@@ -399,6 +425,12 @@ class ReportCompilerAgent(Agent):
         )
         if documents:
             next_steps.append({"title": "Review tailored resumes", "href": "/resumes?tab=tailored"})
+        applications = [
+            {k: a[k] for k in ("application_id", "job_id", "title", "company_name", "readiness", "blockers")}
+            for a in (outputs.get("approval_queue") or {}).get("applications") or []
+        ]
+        if applications:
+            next_steps.append({"title": "Review applications", "href": "/applications?status=awaiting_approval"})
         if len(profile.get("verified_fact_ids") or []) < 5:
             next_steps.append({"title": "Verify more of your profile", "href": "/profile/review"})
         if any(s["error_code"] == "no_board_subscriptions" for s in sources):
@@ -435,6 +467,7 @@ class ReportCompilerAgent(Agent):
             "limitations": list(dict.fromkeys(limitations)),
             "skipped_outcomes": skipped_outcomes,
             "documents": documents,
+            "applications": applications,
             "next_steps": next_steps,
             "cost": cost,
             "generated_at": timezone.now().isoformat(),
@@ -442,6 +475,23 @@ class ReportCompilerAgent(Agent):
         return AgentResult(
             {"report": report}, f"Report ready: {stats['shortlisted']} shortlisted of {stats['evaluated']} evaluated."
         )
+
+    @staticmethod
+    def _application_limitations(outputs: dict[str, dict[str, Any]], tasks: list[Any]) -> list[str]:
+        notes = ["No application was submitted or approved; you review and approve each one yourself."]
+        selection = outputs.get("application_selection") or {}
+        if selection and int(selection.get("limit") or 0) == 0:
+            notes.append("Application preparation is turned off in your agent settings.")
+        notes.extend(
+            out["skipped"]
+            for key, out in sorted(outputs.items())
+            if key.startswith("prepare_application:") and out.get("skipped")
+        )
+        prefixes = ("prepare_application:", "cover_letter:", "application_quality:")
+        failed = [t for t in tasks if t.key.startswith(prefixes) and t.status == "failed"]
+        if failed:
+            notes.append(f"{len(failed)} application step(s) failed; retry them to finish those applications.")
+        return notes
 
     @staticmethod
     def _documents(outputs: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
