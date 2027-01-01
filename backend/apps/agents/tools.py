@@ -248,6 +248,7 @@ def search_source(
     locations: list[str],
     freshness_days: int | None,
     max_jobs: int | None,
+    countries: list[str] | None = None,
 ) -> dict[str, Any]:
     """Search one permitted source and store the results (service)."""
     from apps.jobs import services
@@ -259,6 +260,7 @@ def search_source(
         locations=locations,
         freshness_days=freshness_days,
         max_jobs=max_jobs,
+        countries=countries,
     )
     return {"result": found.result, "updated": found.updated, "listing_ids": found.listing_ids}
 
@@ -435,6 +437,11 @@ def budget_remaining(box: ToolBox) -> int:
 # There is deliberately no tool that approves, submits, sends, or records a submission.
 
 
+def _holder(box: ToolBox) -> str:
+    """Name under which this workflow holds a preparation lease across its steps."""
+    return f"agent:{box.workflow.pk if box.workflow else ''}"
+
+
 def _application_state(application: Any) -> dict[str, Any]:
     quality = application.quality or {}
     return {
@@ -503,8 +510,9 @@ def prepare_application(
         return {**_application_state(application), "reused": True}
     if application.status not in (*state.PREPARABLE, state.PREPARING):
         return {"skipped": f"Application {application.reference} is already {application.status}."}
-    if application.status != state.PREPARING:
-        application = preparation.begin(box.user, application.pk, source=services.AGENT_SOURCE)
+    if application.status == state.PREPARING and not preparation.is_stale(application):
+        return {"skipped": f"Application {application.reference} is already being prepared."}
+    application = preparation.begin(box.user, application.pk, source=services.AGENT_SOURCE, holder=_holder(box))
     try:
         preparation.prepare_resume_and_answers(
             application, use_tailoring=use_tailoring, toolbox=box, llm_records=llm_records
@@ -524,7 +532,7 @@ def write_cover_letter(box: ToolBox, *, application_id: str, llm_records: list[A
     from apps.applications import preparation, services, state
 
     application = services.get_application(box.user, application_id)
-    if application.status == state.PREPARING:
+    if application.status == state.PREPARING and preparation.held_by(application, _holder(box)):
         preparation.write_cover_letter(application, toolbox=box, llm_records=llm_records)
     letter = services.latest_letter(application)
     return {
@@ -538,7 +546,9 @@ def write_cover_letter(box: ToolBox, *, application_id: str, llm_records: list[A
 @tool("applications.check", requires={"applications.request_approval", "documents.read_verified", "jobs.read"})
 def check_application(box: ToolBox, *, application_id: str) -> dict[str, Any]:
     """Run the quality checks and queue a passing application for the user's approval."""
-    from apps.applications import preparation, services
+    from apps.applications import preparation, services, state
 
     application = services.get_application(box.user, application_id)
+    if application.status == state.PREPARING and not preparation.held_by(application, _holder(box)):
+        return _application_state(application)  # another preparation holds it
     return _application_state(preparation.finish(application, source=services.AGENT_SOURCE))

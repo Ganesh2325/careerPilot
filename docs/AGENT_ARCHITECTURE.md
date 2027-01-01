@@ -303,7 +303,7 @@ flowchart LR
 | `preference_loader` | det. | `preferences.read` | 30 s | 3 | Merges the search profile with the intent (intent values win), adds excluded and target companies, builds the source query (roles, alternative titles and required skills as keywords; locations or countries; freshness). |
 | `job_discovery` | det. | `jobs.search_source`, `jobs.write` | 90 s | 3 | Runs one source through the job discovery service `search_single_source` (same local filters and dedup as search runs), capped at `max_jobs_per_run`. A failed source raises a classified error: `source_unavailable`, `rate_limited`, `internal_error` are transient. |
 | `deduplication` | det. | `jobs.read`, `jobs.mark_duplicates` | 60 s | 3 | Union of the run's listings; counts exact merges and pending probable pairs; of each probable pair inside the run only the earlier-discovered listing is evaluated. |
-| `prefilter` | det. | `jobs.read` | 60 s | 3 | Drops, with a reason each: rejected jobs, excluded companies, companies outside an explicit include list, closed or stale jobs, postings stated to be older than the freshness window (undated ones are kept, as in search runs), hard preference mismatches (see [Search preferences](#search-preferences)), jobs outside the requested locations, senior titles asking for more than candidate years + 3, and jobs asking for more than the requested maximum years + 1. Keeps the newest `max_jobs_per_run`. Ranks the rest with the deterministic score and picks the global LLM shortlist (score ≥ `min_match_score`, top `min(max_shortlist, target_count)`). When the request asks to skip applied jobs, jobs with a recorded or unconfirmed submission are dropped (`applications.read`). |
+| `prefilter` | det. | `jobs.read` | 60 s | 3 | Drops, with a reason each: rejected jobs, excluded companies, companies outside an explicit include list, closed or stale jobs, hard constraint mismatches including locations and posting age (see [Search preferences](#search-preferences); unstated values are kept), senior titles asking for more than candidate years + 3, and jobs asking for more than the requested maximum years + 1. Keeps the newest `max_jobs_per_run`. Ranks the rest with the deterministic score and picks the global LLM shortlist (score ≥ `min_match_score`, top `min(max_shortlist, target_count)`). When the request asks to skip applied jobs, jobs with a recorded or unconfirmed submission are dropped (`applications.read`). |
 | `job_matching` | hybrid | `jobs.read`, `matches.write`, `llm.generate` | 180 s | 3 | Deterministic score for every job in the batch; LLM `MatchExplanation` for shortlisted jobs, called concurrently in a bounded `ThreadPoolExecutor` (no database access in the threads); QA filter on each explanation; upserts `JobMatch`. |
 | `qa_review` | det. | `jobs.read`, `profile.read_verified` | 60 s | 3 | Independent checks (it re-reads verified facts and jobs instead of trusting upstream outputs): `verified_facts_only`, `scores_in_range`, `jobs_still_active`, `no_duplicate_jobs`, `intent_locations`, `intent_freshness`, `excluded_companies`, `source_failures_reported`, `llm_output_filter`. Sets `qa.passed`; no other step can change it. |
 | `report_compiler` | hybrid | `jobs.read`, `llm.generate` | 60 s | 3 | Deterministic report; LLM `ReportNarrative` for headline, overview, and recommendations, with a template fallback and the same claim filter. |
@@ -432,8 +432,9 @@ The cover letter model call (prompt `cover_letter/v1`) receives verified facts w
 
 ## Search preferences
 
-`backend/ai/matching/preferences.py` classifies every stored preference. The prefilter and the match report use the
-same checks. A fact the posting does not state is reported as `not_stated` and does not filter, except location.
+`backend/ai/matching/preferences.py` classifies every stored preference. Its `verdict` function is the one hard
+constraint rule: the prefilter, ranking and match report, application quality checks, and approval checks all use it.
+A fact the posting does not state is reported as `not_stated` and never filters or blocks.
 
 | Class | Preferences | Effect |
 |---|---|---|
@@ -444,9 +445,16 @@ same checks. A fact the posting does not state is reported as `not_stated` and d
 
 - "Required skills" are skills the user wants a job to involve. A job that states skills and shares none is removed.
   They are never added to the candidate's skills.
-- Minimum salary compares only the same currency, against a stated maximum, per year or month (x12). Stored salaries
-  have no period field and are read as annual.
-- A location with no text is still removed when locations are set.
+- Minimum and preferred salary are **annual** amounts. They compare only with the same currency and a stated yearly or
+  monthly (x12) period. Hourly pay, an unstated period, or an unknown currency is `not_stated`. No currency is converted.
+  A stated maximum decides; with only a minimum, reaching the wanted amount matches and anything lower is `not_stated`.
+- Posting freshness is the calendar age in UTC days (today minus the posting date). With a window of N days, age N
+  matches and N + 1 does not. A missing posting date is `not_stated`. Discovery and verification times never count.
+- A job with no location text that is not known to be remote is `not_stated` for both locations and countries. It is
+  kept, scores neutrally, shows "Location not stated" in match reasons, and is a warning in application checks. A known
+  remote job with no text is outside a list of places that does not include remote.
+- Search-time filtering follows the same rules. When a search has countries but no locations, results are filtered by
+  the country rule.
 - "Prioritize remote" in a request makes work mode soft for that search.
 - Soft matches add up to 5 points on top of the weighted components (`preference_bonus`): target company 3, optional
   skill 2, industry 1, company category 1, preferred salary 1.

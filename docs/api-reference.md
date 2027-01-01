@@ -47,7 +47,7 @@ The OpenAPI 3 schema is generated from the code and served at `/api/v1/schema/`;
 | GET, PATCH, DELETE | `facts/{id}/` | Read, edit (edited facts become verified), or delete a fact. |
 | POST | `facts/review/` | Bulk `verify` and `reject` lists of fact IDs. Facts whose values fail validation come back in `needs_edit` and stay unverified. |
 | GET | `versions/` | Snapshots of the verified fact base, newest first. |
-| CRUD | `search-profiles/` | Career-search profiles (target titles, locations, work modes, salary, skills, freshness, limits, eligibility answers). |
+| CRUD | `search-profiles/` | Career-search profiles (target titles, locations, work modes, salary, skills, freshness, limits, eligibility answers). `min_salary` and `preferred_salary` are **annual** amounts in `salary_currency`; postings in another currency, paid hourly, or with no stated period are not compared. |
 | GET, POST, DELETE | `companies/` | Target and excluded companies (`kind`, `name`, optional `search_profile`). |
 | GET, PUT | `automation-permissions/` | Per-scope automation permissions, all off by default. `auto_submit` cannot be granted. |
 | POST | `automation-permissions/disable-all/` | Revoke every automation permission at once. |
@@ -184,7 +184,7 @@ Job data is owned per user: each user has their own copy of every listing, and a
 | POST | `search/` | Start a search run. Body `{"search_profile_id"?, "keywords"?: [str], "locations"?: [str], "freshness_days"?: 1-365, "sources"?: [str]}`. `202` with the run. Requires a verified email (`403 email_not_verified`). Errors: `400 unknown_source`, `400 source_not_searchable`, `404` for another user's search profile. Throttle scope `jobs_search` (30/hour). |
 | GET | `search-runs/`, `search-runs/{id}/` | Paginated runs, newest first, and one run. |
 
-**List filters:** `q` (title, company, or skills contain), `company` (contains), `location` (contains), `work_mode` (comma-separated: `remote,hybrid,onsite,unknown`), `source` (listing has a reference from this source key), `freshness_days` (posted within N days; listings with an unknown posting date are excluded when this is set), `status` and `user_state` (comma-separated), `include_rejected` (default `false`; also implied by `user_state=rejected`), `min_score` (0-100; only listings whose latest match has at least this score), `ordering` (`-first_discovered_at` default, `-posted_at` with unknown dates last, `-match_score` with unevaluated listings last, `title`), `page`, `page_size` (max 100). Unknown filter values return `400` (`invalid_filter` or `validation_error`).
+**List filters:** `q` (title, company, or skills contain), `company` (contains), `location` (contains), `work_mode` (comma-separated: `remote,hybrid,onsite,unknown`), `source` (listing has a reference from this source key), `freshness_days` (posted at most N UTC calendar days ago; listings with an unknown posting date are excluded when this is set), `status` and `user_state` (comma-separated), `include_rejected` (default `false`; also implied by `user_state=rejected`), `min_score` (0-100; only listings whose latest match has at least this score), `ordering` (`-first_discovered_at` default, `-posted_at` with unknown dates last, `-match_score` with unevaluated listings last, `title`), `page`, `page_size` (max 100). Unknown filter values return `400` (`invalid_filter` or `validation_error`).
 
 **Listing (list and detail):**
 
@@ -230,7 +230,7 @@ Detail adds `description_text` (plain text), `rejection_reason`, `source_referen
 ```
 
 - Query building: explicit `keywords`/`locations`/`freshness_days` win; otherwise the search profile's `target_titles` + `alternative_titles`, `locations`, and `posting_freshness_days`. With no body at all, the user's default active search profile is used. `sources` defaults to every enabled searchable source.
-- Board sources (`greenhouse`, `lever`) search the user's board subscriptions; without any they are `skipped` with `error_code: "no_board_subscriptions"`. Results are filtered locally: every word of one keyword must be in the title (after expanding abbreviations such as "Sr"), the location must contain one of the locations (`"Remote"` also matches remote jobs), and the posting date must be within `freshness_days` (unknown dates are excluded).
+- Board sources (`greenhouse`, `lever`) search the user's board subscriptions; without any they are `skipped` with `error_code: "no_board_subscriptions"`. Results are filtered locally: every word of one keyword must be in the title (after expanding abbreviations such as "Sr"), a stated location must match one of the locations (`"Remote"` also matches remote jobs; a job with no location text is kept), and a stated posting date must be at most `freshness_days` calendar days old (UTC; unknown dates are kept). When the profile has countries but no locations, the run's `query` also has `countries` and a job is dropped only if its location names another country.
 - Per source, `fetched` counts jobs the source returned, `new` the listings created, and `duplicates` the jobs that matched an existing listing. In `totals`, `updated` counts jobs seen again through the same source reference and `duplicates` counts jobs merged into a listing from another source.
 - A source that fails is `failed` with a classified `error_code` (`source_unavailable`, `rate_limited`, `not_found`, `invalid_response`, `internal_error`); the other sources still run and the run ends `completed_with_errors`. When only some boards of a source fail, the source is `completed` with `error_code: "partial_failure"`. The run is `failed` only when every attempted source failed.
 
@@ -367,8 +367,17 @@ Bearer auth, verified email, owner-scoped (other users' ids give `404`). CareerP
 | POST | `{id}/revoke-approval/`, `{id}/reject/`, `{id}/withdraw/` | `reject` means you decided not to apply; both end in `withdrawn`. |
 | POST | `{id}/mark-submitted/` | `{"confirmation_reference"?}`. Needs an active approval (`409 approval_required`). With a reference: `submitted`; without: `submission_unconfirmed`. |
 | POST | `{id}/status/` | `{"status", "note"?}` for employer stages and `rejected`; `submitted` only from `submission_unconfirmed` with the reference in `note`. `409 invalid_transition`. |
+| POST | `{id}/relink/` | `{"job_id"}`: link another listing the server verifies is the same job. Only before submission. Ends any approval. `409 listing_mismatch`, `409 duplicate_application`, `409 invalid_transition`. |
 
-The detail adds `questions`, `documents`, `cover_letter`, `quality` (checks with `block` or `warn` severity), `approvals`, `history`, `submission_attempts`, `missing_fields`, `blockers`, `warnings`, `review_checksum`, and `allowed_actions`. `readiness` is `not_prepared`, `needs_input`, `blocked`, or `ready_for_review`.
+The detail adds `questions`, `documents`, `cover_letter`, `quality` (checks with `block` or `warn` severity), `approvals`, `history`, `submission_attempts`, `missing_fields`, `blockers`, `warnings`, `review_checksum`, and `allowed_actions`. `readiness` is `not_prepared`, `needs_input`, `blocked`, or `ready_for_review`. Each item of `quality.checks` has `document`: `resume`, `cover_letter`, `answers`, `job`, or `application`.
+
+The detail also has:
+
+- `listing`: `{"state": "open|stale|closed|unavailable", "job_id", "last_verified_at", "posted_at", "message", "candidates": [{"job_id", "title", "company_name", "location_text", "apply_url"}]}`. `open` means a source recently confirmed the listing; one that was never confirmed (for example a manual entry) is `stale`. `unavailable` means the linked listing was removed or merged. `candidates` are shown only for an unavailable, unsubmitted application. When any can be verified, only those are returned and `allowed_actions` contains `relink`.
+- `approval_state`: `{"status": "none|active|expired|revoked|invalidated|used", "approved_at", "expires_at", "reason"}`.
+- `preparation`: `{"stale", "attempts", "last_error"}`. A preparation whose worker stopped is restarted by a scheduled task, or when the application is read, at most `APPLICATION_PREPARATION_MAX_ATTEMPTS` times (default 3); then the status is `failed`.
+
+A listing is verified as the same job when it has the same ATS job id, or the same canonical URL with the same company and title. Merging two listings you confirmed as duplicates moves unsubmitted applications to the kept one. A newly found verified copy of a removed listing is linked automatically. Both end any approval.
 
 ## Dashboard and health
 

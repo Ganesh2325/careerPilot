@@ -170,6 +170,7 @@ CELERY_BEAT_SCHEDULE = {
     "recover-stuck-extractions": {"task": "apps.resumes.tasks.recover_stuck_extractions", "schedule": 60 * 5},
     "mark-stale-job-listings": {"task": "apps.jobs.tasks.mark_stale_listings", "schedule": 60 * 60 * 6},
     "sweep-agent-tasks": {"task": "apps.agents.tasks.sweep_agent_tasks", "schedule": 60},
+    "recover-stale-preparations": {"task": "apps.applications.tasks.recover_stale_preparations", "schedule": 60},
 }
 
 # Job sources (see docs/integrations.md). The mock source serves fictional demo jobs only.
@@ -217,6 +218,10 @@ LLM_PRICING_USD_PER_MTOK = env_json(
 AGENT_MAX_CONCURRENCY = max(1, min(env_int("AGENT_MAX_CONCURRENCY", 8), 8))
 # How long an approval of an application stays valid.
 APPLICATION_APPROVAL_TTL_DAYS = max(1, env_int("APPLICATION_APPROVAL_TTL_DAYS", 7))
+# How often a preparation whose worker stopped is started again before the application fails.
+APPLICATION_PREPARATION_MAX_ATTEMPTS = max(1, env_int("APPLICATION_PREPARATION_MAX_ATTEMPTS", 3))
+# Enables test-only management commands (browser tests). Never set it in a real deployment.
+E2E_TESTING = env_bool("E2E_TESTING", False)
 AGENT_SSE_WSGI_MAX_SECONDS = float(env_int("AGENT_SSE_WSGI_MAX_SECONDS", 55))
 
 # Email

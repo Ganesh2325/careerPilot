@@ -58,6 +58,10 @@ class CareerSearchProfileSerializer(serializers.ModelSerializer):
         model = CareerSearchProfile
         exclude = ["owner"]
         read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "min_salary": {"help_text": "Annual amount in salary_currency."},
+            "preferred_salary": {"help_text": "Annual amount in salary_currency."},
+        }
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         low = attrs.get("min_salary", getattr(self.instance, "min_salary", None))

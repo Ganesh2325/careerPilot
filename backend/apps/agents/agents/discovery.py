@@ -6,15 +6,16 @@ import re
 from datetime import datetime
 from typing import Any
 
-from ai.matching.preferences import hard_filter_reason
+from django.utils import timezone
+
+from ai.matching.preferences import LOCATION_PREFERENCES, NOT_STATED, evaluate, verdict
 from ai.matching.scoring import score_job
 from apps.jobs.dedup import normalize_company
-from apps.jobs.freshness import within_days
 from apps.jobs.sources import source_label
 
 from ..errors import PermanentError, TransientError
 from .base import Agent, AgentContext, AgentResult
-from .common import candidate_from, job_from, location_ok, select_shortlist, shortlist_size
+from .common import candidate_from, job_from, select_shortlist, shortlist_size, utc_date
 
 RETRYABLE_SOURCE_ERRORS = frozenset({"source_unavailable", "rate_limited", "internal_error"})
 
@@ -38,6 +39,7 @@ class JobDiscoveryAgent(Agent):
             locations=search.get("locations") or [],
             freshness_days=search.get("freshness_days"),
             max_jobs=ctx.input.get("max_jobs"),
+            countries=search.get("countries") or [],
         )
         result = found["result"]
         name = source_label(key)[0]
@@ -121,21 +123,21 @@ class PrefilterAgent(Agent):
         jobs = ctx.tools.call("jobs.read", ids=list(dedup.get("candidates") or []))
         months = profile.get("experience_months")
         years = (months or 0) / 12
-        excluded = {normalize_company(c) for c in criteria.get("company_exclude") or []}
         include = {normalize_company(c) for c in criteria.get("company_include") or []}
         freshness = criteria.get("freshness_days")
         max_years = criteria.get("max_years_experience")
         kept: list[dict[str, Any]] = []
         filtered: list[dict[str, Any]] = []
         candidate = candidate_from(profile, criteria)
+        today = utc_date(timezone.now())
         applied: set[str] = set()
         if criteria.get("skip_applied"):
             applied = set(ctx.tools.call("applications.applied", job_ids=[j["id"] for j in jobs]))
         for job in jobs:
             reason = (
                 ("You already applied to this job." if job["id"] in applied else None)
-                or self._reason(job, excluded, include, freshness, years, max_years, criteria.get("locations") or [])
-                or hard_filter_reason(job_from(job), candidate)
+                or self._reason(job, include, years, max_years)
+                or verdict(job_from(job), candidate, today=today).reason
             )
             if reason:
                 filtered.append(
@@ -160,7 +162,11 @@ class PrefilterAgent(Agent):
         scored = [
             {
                 "job_id": j["id"],
-                **{k: v for k, v in score_job(job_from(j), candidate).items() if k in ("score", "category")},
+                **{
+                    k: v
+                    for k, v in score_job(job_from(j), candidate, today=today).items()
+                    if k in ("score", "category")
+                },
             }
             for j in kept
         ]
@@ -173,6 +179,16 @@ class PrefilterAgent(Agent):
         undated = sum(1 for j in kept if not j["posted_at"])
         if freshness and undated:
             limitations.append(f"{undated} job(s) were kept although their posting date is not stated.")
+        unplaced = sum(
+            1
+            for j in kept
+            if any(
+                c.preference in LOCATION_PREFERENCES and c.status == NOT_STATED
+                for c in evaluate(job_from(j), candidate, today=today)
+            )
+        )
+        if unplaced:
+            limitations.append(f"Location not stated for {unplaced} job(s); they were kept.")
         output = {
             "kept": [j["id"] for j in kept],
             "filtered_out": filtered,
@@ -184,30 +200,18 @@ class PrefilterAgent(Agent):
     @staticmethod
     def _reason(
         job: dict[str, Any],
-        excluded: set[str],
         include: set[str],
-        freshness: int | None,
         years: float,
         max_years: int | None,
-        locations: list[str],
     ) -> str | None:
         if job["user_state"] == "rejected":
             return "You rejected this job earlier."
-        if job["company_key"] in excluded or normalize_company(job["company_name"]) in excluded:
-            return "The company is in your excluded list."
         if include and normalize_company(job["company_name"]) not in include:
             return "Not one of the companies you asked for."
         if job["status"] == "closed":
             return "The job is closed."
         if job["status"] == "stale":
             return "No source has confirmed this job is open in the last 7 days."
-        posted = _parse_dt(job["posted_at"])
-        if freshness and posted is not None and not within_days(posted, freshness):
-            return f"Posted more than {freshness} days ago."
-        if locations and not job["location_text"] and not location_ok(job, locations):
-            return "Location not stated by the posting, so it cannot be matched to your locations."
-        if not location_ok(job, locations):
-            return "Outside the locations you asked for."
         min_years = job.get("experience_min_years")
         if min_years is not None and _SENIOR.search(job["title"]) and min_years > years + 3:
             return f"Senior role asking for {min_years}+ years of experience."

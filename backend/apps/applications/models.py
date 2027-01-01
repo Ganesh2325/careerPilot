@@ -11,11 +11,68 @@ from typing import Any
 from django.db import models
 from django.db.models import Q
 
-from apps.core.models import OwnedModel
+from apps.core.models import OwnedModel, OwnedQuerySet
 
 from . import state
 
 STATUS_CHOICES = [(s, s) for s in state.STATUSES]
+
+_WRITE_ERROR = "Statuses are only written by apps.applications.transitions."
+
+
+class GuardedQuerySet(OwnedQuerySet):
+    """Refuses bulk status writes. ``transitions`` uses the unguarded base manager."""
+
+    def update(self, **kwargs: Any) -> int:
+        if "status" in kwargs:
+            raise RuntimeError(_WRITE_ERROR)
+        return super().update(**kwargs)
+
+    def bulk_update(self, objs: Any, fields: Any, *args: Any, **kwargs: Any) -> int:
+        if "status" in fields:
+            raise RuntimeError(_WRITE_ERROR)
+        return super().bulk_update(objs, fields, *args, **kwargs)
+
+    def bulk_create(self, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(_WRITE_ERROR)
+
+
+class GuardedStatusModel(OwnedModel):
+    """A save never writes ``status`` of a stored row, so an out-of-date instance cannot restore one."""
+
+    objects = GuardedQuerySet.as_manager()
+    _via_transitions = False
+
+    class Meta:
+        abstract = True
+
+    def _may_insert(self) -> bool:
+        return self._via_transitions
+
+    @classmethod
+    def from_db(cls, db: Any, field_names: Any, values: Any) -> Any:
+        instance = super().from_db(db, field_names, values)
+        instance._stored_status = instance.__dict__.get("status")
+        return instance
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        stored = getattr(self, "_stored_status", None)
+        if self._state.adding:
+            if not self._may_insert():
+                raise RuntimeError(_WRITE_ERROR)
+        else:
+            if stored is not None and stored != self.status:  # type: ignore[attr-defined]
+                raise RuntimeError(_WRITE_ERROR)
+            fields = kwargs.get("update_fields")
+            if fields is None:
+                fields = [f.attname for f in self._meta.concrete_fields if not f.primary_key]
+            kwargs["update_fields"] = [f for f in fields if f != "status"]
+        super().save(*args, **kwargs)
+        self._stored_status = self.status  # type: ignore[attr-defined]
+
+    def refresh_from_db(self, *args: Any, **kwargs: Any) -> None:
+        super().refresh_from_db(*args, **kwargs)
+        self._stored_status = self.status  # type: ignore[attr-defined]
 
 
 class Readiness(models.TextChoices):
@@ -25,7 +82,7 @@ class Readiness(models.TextChoices):
     READY = "ready_for_review"
 
 
-class JobApplication(OwnedModel):
+class JobApplication(GuardedStatusModel):
     job = models.ForeignKey("jobs.JobListing", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     reference = models.CharField(max_length=20)
     # Identity and location of the job when the application was created.
@@ -59,6 +116,11 @@ class JobApplication(OwnedModel):
     preparation_error = models.CharField(max_length=500, blank=True)
     duplicate_warning = models.CharField(max_length=300, blank=True)
     preparing_started_at = models.DateTimeField(null=True, blank=True)
+    # The lease of the one preparation allowed to write (see preparation.py).
+    preparation_token = models.CharField(max_length=80, blank=True)
+    preparation_lease_expires_at = models.DateTimeField(null=True, blank=True)
+    preparation_attempts = models.PositiveSmallIntegerField(default=0)
+    preparation_options = models.JSONField(default=dict, blank=True)  # tone and length, for restarts
     prepared_at = models.DateTimeField(null=True, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -85,23 +147,8 @@ class JobApplication(OwnedModel):
             models.UniqueConstraint(fields=["owner", "reference"], name="unique_application_reference"),
         ]
 
-    @classmethod
-    def from_db(cls, db: Any, field_names: Any, values: Any) -> JobApplication:
-        instance = super().from_db(db, field_names, values)
-        instance._stored_status = instance.__dict__.get("status")
-        return instance
-
-    def save(self, *args: Any, **kwargs: Any) -> None:
-        """Status only changes through ``services.change_status``, which records history and audit."""
-        stored = getattr(self, "_stored_status", None)
-        if stored is not None and stored != self.status and not getattr(self, "_transition_allowed", False):
-            raise RuntimeError("Change an application's status with services.change_status().")
-        super().save(*args, **kwargs)
-        self._stored_status = self.status
-
-    def refresh_from_db(self, *args: Any, **kwargs: Any) -> None:
-        super().refresh_from_db(*args, **kwargs)
-        self._stored_status = self.status
+    def _may_insert(self) -> bool:
+        return self.status == state.SHORTLISTED
 
 
 class CoverLetter(OwnedModel):
@@ -181,7 +228,7 @@ class ApprovalStatus(models.TextChoices):
     USED = "used"
 
 
-class ApplicationApproval(OwnedModel):
+class ApplicationApproval(GuardedStatusModel):
     application = models.ForeignKey(JobApplication, on_delete=models.CASCADE, related_name="approvals")
     status = models.CharField(max_length=12, choices=ApprovalStatus.choices, default=ApprovalStatus.ACTIVE)
     checksum = models.CharField(max_length=64)
@@ -189,6 +236,7 @@ class ApplicationApproval(OwnedModel):
     approved_at = models.DateTimeField()
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True)  # why it stopped being active
 
     class Meta:
         ordering = ["-approved_at"]
@@ -199,7 +247,7 @@ class ApplicationApproval(OwnedModel):
         ]
 
 
-class ApplicationSubmissionAttempt(OwnedModel):
+class ApplicationSubmissionAttempt(GuardedStatusModel):
     application = models.ForeignKey(JobApplication, on_delete=models.CASCADE, related_name="submission_attempts")
     approval = models.ForeignKey(
         ApplicationApproval, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

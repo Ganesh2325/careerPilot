@@ -103,7 +103,10 @@ flowchart LR
 ### 8.3 Applications as built
 
 - CareerPilot submits nothing: no submission adapter is registered and there is no browser extension. `submitted` records what the user reports, with a confirmation reference.
-- Status changes go only through one service function that validates the transition and writes history and audit rows.
+- Status changes go only through `apps/applications/transitions.py`, which validates the transition, compares and sets the previous value, and writes history and audit rows (approvals and submission attempts: audit rows). Model guards refuse bulk updates, direct creation of approvals and attempts, and saving a changed status; a static test fails if another module writes one. These guards prevent programming mistakes. They do not stop code that deliberately uses the base manager or raw SQL, or anyone with database access.
+- Approval recomputes the checksum and changes the status in one transaction holding the application row lock, which package edits also take. Reporting a submission re-checks expiry and checksum under the same lock.
+- A preparation holds a lease token; a worker that lost it, or whose application was withdrawn, writes nothing to the application.
+- `E2E_TESTING` (default false) enables the `e2e_expire_approval` management command for browser tests. Leave it unset in deployments.
 - Approval is an owner-only API call bound to a checksum of the resume, cover letter, and answers. It expires (`APPLICATION_APPROVAL_TTL_DAYS`, default 7), can be revoked, and is invalidated by any change. Agents have no tool for it.
 - Sensitive answers (work authorization, sponsorship, citizenship, disability, demographics, criminal history, declarations, salary, availability) come only from the user's own preferences or input and must be confirmed per application. Detection of user-added questions is label-based.
 - The cover letter prompt contains verified facts other than contact details and salary or eligibility preferences.

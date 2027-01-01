@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from apps.core.exceptions import DomainError
 
-from . import services, state
+from . import services, state, transitions
 from .models import ApplicationSubmissionAttempt, ApprovalStatus
 
 
@@ -49,6 +49,7 @@ def submit_with_adapter(
         application = services.get_application(user, application_id, lock=True)
         attempts = ApplicationSubmissionAttempt.objects.for_user(user)
         approval = services.active_approval(application)
+        current = services.current_approval(application)
         key = idempotency_key or (f"{adapter.channel}:{approval.pk}" if approval else "")
         existing = attempts.filter(idempotency_key=key).first() if key else None
         if existing is None and idempotency_key is None:
@@ -57,9 +58,9 @@ def submit_with_adapter(
             if existing.application_id != application.pk:
                 raise DomainError("idempotency_conflict", "That key belongs to another application.", status_code=409)
             return existing
-        if application.status != state.APPROVED or approval is None:
+        if current is None or approval is None:
             raise DomainError("approval_required", "The application is not approved.", status_code=409)
-        attempt = attempts.create(
+        attempt = transitions.create_attempt(
             owner=user,
             application=application,
             approval=approval,
@@ -69,8 +70,7 @@ def submit_with_adapter(
             idempotency_key=key,
             attempted_at=timezone.now(),
         )
-        approval.status = ApprovalStatus.USED
-        approval.save(update_fields=["status", "updated_at"])
+        transitions.end_approval(approval, ApprovalStatus.USED)
         services.change_status(
             application, state.SUBMISSION_IN_PROGRESS, source=services.SYSTEM_SOURCE, reason="Submitting."
         )
@@ -88,9 +88,12 @@ def submit_with_adapter(
 
     with transaction.atomic():
         application = services.get_application(user, application_id, lock=True)
-        attempt.status = {state.SUBMITTED: "confirmed", state.FAILED: "failed"}.get(new, "unconfirmed")
-        attempt.confirmation_reference, attempt.failure_message = reference, failure
-        attempt.save()
+        transitions.set_attempt_status(
+            attempt,
+            {state.SUBMITTED: "confirmed", state.FAILED: "failed"}.get(new, "unconfirmed"),
+            confirmation_reference=reference,
+            failure_message=failure,
+        )
         services.change_status(
             application, new, source=services.SYSTEM_SOURCE, reason=failure or "Adapter result.", evidence=reference
         )

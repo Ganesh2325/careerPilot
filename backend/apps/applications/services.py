@@ -1,7 +1,8 @@
 """Application rules. The API, the preparation service, and agents all change data through here.
 
-Every function takes the acting user and reads through ``for_user``. Status changes only go through
-``change_status``, which validates the transition and writes history and audit rows. Approval is
+Every function takes the acting user and reads through ``for_user``. Status writes all go through
+``transitions``, and every change to what an approval covers holds the application's row lock.
+Approval is
 given only by ``approve``, which the authenticated API calls for the owner; no agent tool calls it.
 """
 
@@ -10,11 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status as http_status
 
@@ -23,7 +27,7 @@ from apps.core.exceptions import DomainError
 from apps.jobs.models import JobListing, ListingStatus
 from apps.jobs.services import latest_match
 
-from . import checks, duplicates, state
+from . import checks, duplicates, state, transitions
 from .cover_letter import validate_letter
 from .facts import letter_context
 from .models import (
@@ -31,8 +35,6 @@ from .models import (
     ApplicationApproval,
     ApplicationDocument,
     ApplicationQuestion,
-    ApplicationStatusHistory,
-    ApplicationSubmissionAttempt,
     ApprovalStatus,
     CoverLetter,
     DocumentType,
@@ -63,51 +65,13 @@ def get_application(user: Any, application_id: Any, *, lock: bool = False) -> Jo
     return found
 
 
-# Status ----------------------------------------------------------------------------------------
+def lock_applications_using(*, generation_id: Any = None, resume_id: Any = None) -> None:
+    """Resume edits take the same row lock as approval. Call inside the editing transaction."""
+    query = Q(resume_generation_id=generation_id) if generation_id else Q(resume_version__resume_id=resume_id)
+    list(JobApplication.objects.filter(query).select_for_update(of=("self",)).values_list("pk", flat=True))
 
 
-def change_status(application: JobApplication, new: str, *, source: str, reason: str = "", evidence: str = "") -> None:
-    """The only way a status changes. Saves the whole application."""
-    previous = application.status
-    if previous == new:
-        application.save()
-        return
-    try:
-        state.check_transition(previous, new, evidence=evidence)
-    except state.TransitionError as exc:
-        raise _error("invalid_transition", str(exc)) from exc
-    application.status = new
-    now = timezone.now()
-    if new == state.SUBMITTED:
-        application.submitted_at = application.submitted_at or now
-        application.confirmed_at = now
-    elif new == state.WITHDRAWN:
-        application.withdrawn_at = now
-    application._transition_allowed = True  # type: ignore[attr-defined]
-    try:
-        application.save()
-    finally:
-        application._transition_allowed = False  # type: ignore[attr-defined]
-    _history(application, previous, new, source, reason)
-
-
-def _history(application: JobApplication, previous: str | None, new: str, source: str, reason: str) -> None:
-    ApplicationStatusHistory.objects.create(
-        owner_id=application.owner_id,
-        application=application,
-        previous_status=previous,
-        new_status=new,
-        change_source=source,
-        reason=reason[:500],
-    )
-    record(
-        "applications.status_changed",
-        actor=application.owner,
-        target=application,
-        previous=previous,
-        new=new,
-        source=source,
-    )
+change_status = transitions.transition
 
 
 # Create ----------------------------------------------------------------------------------------
@@ -139,6 +103,11 @@ def create_application(
         )
     active = JobApplication.objects.for_user(user).filter(job=job).exclude(status__in=state.INACTIVE)
     existing = active.first()
+    if existing is None:
+        from . import listing
+
+        listing.adopt(user, job)  # the same job found again after its listing was removed
+        existing = active.first()
     if existing is not None:
         return existing, False
     if job.status == ListingStatus.CLOSED:
@@ -146,7 +115,8 @@ def create_application(
     match = latest_match(user, job)
     try:
         with transaction.atomic():
-            application = JobApplication.objects.create(
+            application = transitions.create(
+                change_source=source,
                 owner=user,
                 job=job,
                 reference=_reference(),
@@ -173,7 +143,6 @@ def create_application(
                 match_score=match.score if match else None,
                 duplicate_warning=found.warning,
             )
-            _history(application, None, application.status, source, "Application draft created.")
     except IntegrityError:  # a concurrent request created it first
         existing = active.first()
         if existing is None:
@@ -256,13 +225,11 @@ def active_approval(application: JobApplication) -> ApplicationApproval | None:
     return application.approvals.filter(status=ApprovalStatus.ACTIVE).first()
 
 
-def close_approval(application: JobApplication, approval: ApplicationApproval, status: str) -> None:
-    approval.status = status
-    if status == ApprovalStatus.REVOKED:
-        approval.revoked_at = timezone.now()
-    approval.save(update_fields=["status", "revoked_at", "updated_at"])
-    application.documents.filter(status="approved").update(status="draft", approved_at=None)
-    record(f"applications.approval_{status}", actor=application.owner, target=application)
+def close_approval(
+    application: JobApplication, approval: ApplicationApproval, status: str, *, reason: str = ""
+) -> None:
+    transitions.end_approval(approval, status, reason=reason)
+    transitions.reset_documents(application)
 
 
 def _ready_status(application: JobApplication) -> str:
@@ -279,13 +246,13 @@ def refresh(application: JobApplication) -> JobApplication:
             return locked
         approval = active_approval(locked)
         if approval is not None and approval.expires_at <= timezone.now():
-            close_approval(locked, approval, ApprovalStatus.EXPIRED)
             reason = "The approval expired."
+            close_approval(locked, approval, ApprovalStatus.EXPIRED, reason=reason)
         elif approval is None:
             reason = "There is no active approval."
         elif approval.checksum != review_checksum(locked):
-            close_approval(locked, approval, ApprovalStatus.INVALIDATED)
             reason = "The approval no longer applies: the documents or answers changed."
+            close_approval(locked, approval, ApprovalStatus.INVALIDATED, reason=reason)
         else:
             return locked
         sync_documents(locked)
@@ -299,7 +266,7 @@ def sync_approvals(user: Any) -> None:
         refresh(application)
 
 
-def revalidate(application: JobApplication, *, source: str = SYSTEM_SOURCE) -> JobApplication:
+def revalidate(application: JobApplication, *, source: str = SYSTEM_SOURCE, token: str = "") -> JobApplication:
     """Re-run the quality checks and move a prepared application in or out of the approval queue."""
     refresh(application)
     with transaction.atomic():
@@ -307,6 +274,8 @@ def revalidate(application: JobApplication, *, source: str = SYSTEM_SOURCE) -> J
         current = get_application(application.owner, application.pk, lock=True)
         if current.prepared_at is None or current.status not in state.EDITABLE | {state.PREPARING}:
             return current
+        if current.status == state.PREPARING and (not token or token != current.preparation_token):
+            return current  # only the preparation holding the lease may finish it
         sync_documents(current)
         quality = checks.run(current)
         if current.preparation_error:
@@ -333,6 +302,18 @@ def editable(user: Any, application_id: Any) -> JobApplication:
     return application
 
 
+@contextmanager
+def editing(user: Any, application_id: Any) -> Iterator[JobApplication]:
+    """A locked, editable application. The change and its effect on approval commit together."""
+    editable(user, application_id)  # expires an old approval even if the edit then fails
+    with transaction.atomic():
+        application = get_application(user, application_id, lock=True)
+        if application.status not in state.EDITABLE:
+            raise _error("invalid_transition", "This application cannot be edited in its current status.")
+        yield application
+        revalidate(application, source=USER_SOURCE)
+
+
 def update_details(user: Any, application_id: Any, data: dict[str, Any]) -> JobApplication:
     application = get_application(user, application_id)
     for key in ("user_notes", "next_followup_at"):
@@ -344,11 +325,12 @@ def update_details(user: Any, application_id: Any, data: dict[str, Any]) -> JobA
 
 
 def delete_application(user: Any, application_id: Any) -> None:
-    application = get_application(user, application_id)
-    if not can_delete(application):
-        raise _error("cannot_delete", "An application that may have been submitted cannot be deleted.")
-    record("applications.deleted", actor=user, target=application)
-    application.delete()
+    with transaction.atomic():
+        application = get_application(user, application_id, lock=True)
+        if not can_delete(application):
+            raise _error("cannot_delete", "An application that may have been submitted cannot be deleted.")
+        record("applications.deleted", actor=user, target=application)
+        application.delete()
 
 
 def can_delete(application: JobApplication) -> bool:
@@ -360,8 +342,7 @@ def can_delete(application: JobApplication) -> bool:
 
 
 def save_answers(user: Any, application_id: Any, answers: list[dict[str, Any]]) -> JobApplication:
-    application = editable(user, application_id)
-    with transaction.atomic():
+    with editing(user, application_id) as application:
         questions = {q.pk: q for q in application.questions.all()}
         for entry in answers:
             question = questions.get(entry["question_id"])
@@ -388,7 +369,7 @@ def save_answers(user: Any, application_id: Any, answers: list[dict[str, Any]]) 
             classify(question, answer)
             answer.save()
         record("applications.answers_saved", actor=user, target=application, count=len(answers))
-    return revalidate(application, source=USER_SOURCE)
+    return application
 
 
 def classify(question: ApplicationQuestion, answer: ApplicationAnswer) -> None:
@@ -409,12 +390,11 @@ def classify(question: ApplicationQuestion, answer: ApplicationAnswer) -> None:
 
 
 def add_question(user: Any, application_id: Any, data: dict[str, Any]) -> JobApplication:
-    application = editable(user, application_id)
-    if application.questions.count() >= MAX_QUESTIONS:
-        raise _error("too_many_questions", f"An application can hold {MAX_QUESTIONS} questions.", 400)
     label = " ".join(data["label"].split())
     options = [o for o in (str(x).strip() for x in data.get("options") or []) if o]
-    with transaction.atomic():
+    with editing(user, application_id) as application:
+        if application.questions.count() >= MAX_QUESTIONS:
+            raise _error("too_many_questions", f"An application can hold {MAX_QUESTIONS} questions.", 400)
         last = application.questions.order_by("-order").values_list("order", flat=True).first() or 0
         question = ApplicationQuestion.objects.create(
             owner=user,
@@ -431,19 +411,19 @@ def add_question(user: Any, application_id: Any, data: dict[str, Any]) -> JobApp
         classify(question, answer)
         answer.save()
         record("applications.question_added", actor=user, target=application)
-    return revalidate(application, source=USER_SOURCE)
+    return application
 
 
 def delete_question(user: Any, application_id: Any, question_id: Any) -> JobApplication:
-    application = editable(user, application_id)
-    question = application.questions.filter(pk=question_id).first()
-    if question is None:
-        raise _not_found("Question")
-    if not question.key.startswith(USER_KEY_PREFIX):
-        raise _error("cannot_delete_question", "Only questions you added can be removed.")
-    question.delete()
-    record("applications.question_removed", actor=user, target=application)
-    return revalidate(application, source=USER_SOURCE)
+    with editing(user, application_id) as application:
+        question = application.questions.filter(pk=question_id).first()
+        if question is None:
+            raise _not_found("Question")
+        if not question.key.startswith(USER_KEY_PREFIX):
+            raise _error("cannot_delete_question", "Only questions you added can be removed.")
+        question.delete()
+        record("applications.question_removed", actor=user, target=application)
+    return application
 
 
 def store_letter(application: JobApplication, *, text: str, tone: str, length: str, source: str) -> CoverLetter:
@@ -467,17 +447,17 @@ def store_letter(application: JobApplication, *, text: str, tone: str, length: s
 
 
 def edit_cover_letter(user: Any, application_id: Any, text: str) -> JobApplication:
-    application = editable(user, application_id)
-    latest = latest_letter(application)
-    store_letter(
-        application,
-        text=text.replace("\r\n", "\n").strip(),
-        tone=latest.tone if latest else "professional",
-        length=latest.length if latest else "standard",
-        source="user",
-    )
-    record("applications.cover_letter_edited", actor=user, target=application)
-    return revalidate(application, source=USER_SOURCE)
+    with editing(user, application_id) as application:
+        latest = latest_letter(application)
+        store_letter(
+            application,
+            text=text.replace("\r\n", "\n").strip(),
+            tone=latest.tone if latest else "professional",
+            length=latest.length if latest else "standard",
+            source="user",
+        )
+        record("applications.cover_letter_edited", actor=user, target=application)
+    return application
 
 
 # Approval --------------------------------------------------------------------------------------
@@ -521,7 +501,7 @@ def approve(user: Any, application_id: Any, checksum: str) -> JobApplication:
                 change_status(application, state.AWAITING_APPROVAL, source=SYSTEM_SOURCE, reason="Checks passed.")
             now = timezone.now()
             versions = [f"{d.type} v{d.version}" for d in documents]
-            ApplicationApproval.objects.create(
+            transitions.create_approval(
                 owner=user,
                 application=application,
                 checksum=checksum,
@@ -529,9 +509,7 @@ def approve(user: Any, application_id: Any, checksum: str) -> JobApplication:
                 approved_at=now,
                 expires_at=now + timedelta(days=settings.APPLICATION_APPROVAL_TTL_DAYS),
             )
-            ApplicationDocument.objects.filter(pk__in=[d.pk for d in documents]).update(
-                status="approved", approved_at=now
-            )
+            transitions.mark_documents_approved(documents, now)
             application.approved_at = now
             application.approved_snapshot = {
                 "checksum": checksum,
@@ -552,7 +530,7 @@ def revoke_approval(user: Any, application_id: Any) -> JobApplication:
         approval = active_approval(application)
         if application.status != state.APPROVED or approval is None:
             raise _error("invalid_transition", "There is no approval to revoke.")
-        close_approval(application, approval, ApprovalStatus.REVOKED)
+        close_approval(application, approval, ApprovalStatus.REVOKED, reason="You revoked the approval.")
         application.approved_at = None
         change_status(application, _ready_status(application), source=USER_SOURCE, reason="You revoked the approval.")
     return application
@@ -566,12 +544,22 @@ def withdraw(user: Any, application_id: Any, reason: str = "") -> JobApplication
             return application
         approval = active_approval(application)
         if approval is not None:
-            close_approval(application, approval, ApprovalStatus.REVOKED)
+            close_approval(application, approval, ApprovalStatus.REVOKED, reason="You withdrew the application.")
         change_status(application, state.WITHDRAWN, source=USER_SOURCE, reason=reason or "Withdrawn by you.")
     return application
 
 
 # What happened outside CareerPilot -------------------------------------------------------------
+
+
+def current_approval(application: JobApplication) -> ApplicationApproval | None:
+    """The approval that covers exactly what is there now. Call with the row lock held."""
+    approval = active_approval(application)
+    if application.status != state.APPROVED or approval is None:
+        return None
+    if approval.expires_at <= timezone.now() or approval.checksum != review_checksum(application):
+        return None
+    return approval
 
 
 def mark_submitted(user: Any, application_id: Any, confirmation_reference: str = "") -> JobApplication:
@@ -580,23 +568,21 @@ def mark_submitted(user: Any, application_id: Any, confirmation_reference: str =
     refresh(get_application(user, application_id))
     with transaction.atomic():
         application = get_application(user, application_id, lock=True)
-        approval = active_approval(application)
-        if application.status != state.APPROVED or approval is None:
+        approval = current_approval(application)
+        if approval is None:
             raise _error("approval_required", "Approve the application before recording its submission.")
-        number = application.submission_attempts.count() + 1
-        ApplicationSubmissionAttempt.objects.create(
+        transitions.create_attempt(
             owner=user,
             application=application,
             approval=approval,
-            attempt_number=number,
+            attempt_number=application.submission_attempts.count() + 1,
             channel="manual",
             status="confirmed" if reference else "unconfirmed",
             idempotency_key=f"manual:{approval.pk}",
             attempted_at=timezone.now(),
             confirmation_reference=reference,
         )
-        approval.status = ApprovalStatus.USED
-        approval.save(update_fields=["status", "updated_at"])
+        transitions.end_approval(approval, ApprovalStatus.USED)
         change_status(
             application,
             state.SUBMITTED if reference else state.SUBMISSION_UNCONFIRMED,
@@ -622,8 +608,7 @@ def update_status(user: Any, application_id: Any, new: str, note: str = "") -> J
                 raise _error("invalid_transition", "Put the confirmation reference in the note.")
             attempt = application.submission_attempts.order_by("-attempt_number").first()
             if attempt is not None:
-                attempt.status, attempt.confirmation_reference = "confirmed", note[:200]
-                attempt.save(update_fields=["status", "confirmation_reference", "updated_at"])
+                transitions.set_attempt_status(attempt, "confirmed", confirmation_reference=note)
         if new == state.REJECTED:
             application.rejection_reason = note[:500]
         change_status(

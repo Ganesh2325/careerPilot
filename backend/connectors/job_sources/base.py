@@ -89,6 +89,7 @@ class SourceQuery:
     board_token: str | None = None
     freshness_days: int | None = None
     company_name: str | None = None  # display name for boards whose API does not return one
+    countries: tuple[str, ...] = ()  # set when `locations` only expands countries; filtering uses these
 
 
 @dataclass

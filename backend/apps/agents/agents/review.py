@@ -120,21 +120,31 @@ class QAReviewAgent(Agent):
         )
         wanted = criteria.get("locations") or []
         off_location = [i for i in ids if i in jobs and not location_ok(jobs[i], wanted)]
+        unplaced = sum(
+            1 for i in ids if i in jobs and not jobs[i]["location_text"] and jobs[i]["work_mode"] != "remote"
+        )
         check(
             "intent_locations",
             not off_location,
-            (f"All shortlisted jobs are in {', '.join(wanted)}." if wanted else "No location was requested.")
+            (
+                f"No shortlisted job is outside {', '.join(wanted)}; location not stated for {unplaced}."
+                if wanted and unplaced
+                else f"All shortlisted jobs are in {', '.join(wanted)}."
+                if wanted
+                else "No location was requested."
+            )
             if not off_location
             else f"{len(off_location)} shortlisted job(s) are outside the requested locations.",
         )
         freshness = criteria.get("freshness_days")
+        now = timezone.now()
         stale = [
             i
             for i in ids
             if i in jobs
             and freshness
             and jobs[i]["posted_at"]  # an unstated date is not a mismatch
-            and not within_days(_parse_dt(jobs[i]["posted_at"]), freshness)
+            and not within_days(_parse_dt(jobs[i]["posted_at"]), freshness, now)
         ]
         undated = sum(1 for i in ids if i in jobs and not jobs[i]["posted_at"])
         check(

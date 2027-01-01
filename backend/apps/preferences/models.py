@@ -41,6 +41,7 @@ class CareerSearchProfile(OwnedModel):
     optional_skills = models.JSONField(default=list, blank=True)
     excluded_technologies = models.JSONField(default=list, blank=True)
     salary_currency = models.CharField(max_length=3, blank=True)
+    # Both salary preferences are annual amounts.
     min_salary = models.PositiveIntegerField(null=True, blank=True)
     preferred_salary = models.PositiveIntegerField(null=True, blank=True)
     posting_freshness_days = models.PositiveSmallIntegerField(null=True, blank=True)

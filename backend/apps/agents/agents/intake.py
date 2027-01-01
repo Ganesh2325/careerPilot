@@ -158,6 +158,7 @@ class PreferenceLoaderAgent(Agent):
             "keywords": list(dict.fromkeys([*roles, *alternatives, *skills]))[:20],
             "locations": _search_locations(criteria["locations"] or country_search_terms(criteria["countries"])),
             "freshness_days": criteria["freshness_days"],
+            "countries": [] if criteria["locations"] else criteria["countries"],
         }
         origin = f"search profile {profile['name']!r}" if profile else "your request"
         summary = f"Searching for {', '.join(roles[:4]) or 'any role'} using {origin}" + (

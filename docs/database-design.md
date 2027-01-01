@@ -168,13 +168,19 @@ All tables have `owner_id` (cascade on account deletion) and are included in the
 
 | Table | Contents | Constraints and indexes |
 |---|---|---|
-| `applications_jobapplication` | `job_id` (set null), `reference`, copied job identity (`canonical_url`, `ats_job_key`, `company_key`, `title_key`, `location_key`), `status`, `readiness`, `quality`, snapshots, resume version and generation, timestamps, follow-up, notes | One active application per `(owner, job)` (not `withdrawn` or `rejected`); unique `(owner, reference)`; indexes on status, URL, ATS key, company+title |
+| `applications_jobapplication` | `job_id` (set null), `reference`, copied job identity (`canonical_url`, `ats_job_key`, `company_key`, `title_key`, `location_key`), `status`, `readiness`, `quality`, snapshots, resume version and generation, preparation lease (`preparation_token`, `preparation_lease_expires_at`, `preparation_attempts`, `preparation_options`), timestamps, follow-up, notes | One active application per `(owner, job)` (not `withdrawn` or `rejected`); unique `(owner, reference)`; indexes on status, URL, ATS key, company+title |
 | `applications_coverletter` | Versions with `text`, `tone`, `length`, `source` (`template`, `llm`, `user`), findings | Unique `(application, version)` |
 | `applications_applicationdocument` | Resume and cover letter versions with checksums | Unique `(application, type, version)` |
 | `applications_applicationquestion`, `applications_applicationanswer` | Questions and answers with source, classification, confirmation, fact ids | Unique `(application, key)`; one answer per question |
-| `applications_applicationapproval` | Checksum, document versions, expiry, revocation | One `active` approval per application |
+| `applications_applicationapproval` | Checksum, document versions, expiry, revocation, `reason` it ended | One `active` approval per application |
 | `applications_applicationsubmissionattempt` | What the user reported (or a future adapter did) | Unique `(owner, idempotency_key)` |
-| `applications_applicationstatushistory` | Every status change with its source and reason | |
+| `applications_applicationstatushistory` | Every status change with its source and reason, and each restarted preparation | |
+
+Migration `applications.0002` adds the lease columns and the approval `reason`.
+
+- **Status writes.** Only `apps/applications/transitions.py` writes application, approval, attempt, and document statuses, as a compare-and-set on the previous value. The models refuse other writes.
+- **Locking.** Approval, edits to answers, questions, the cover letter and the attached resume, preparation writes, and submission reports lock the application row (`SELECT ... FOR UPDATE` on PostgreSQL; SQLite transactions are `IMMEDIATE`, which allows one writer).
+- **Listing removal.** `job_id` becomes null and the copied identity stays, so duplicate detection keeps working.
 
 ## Fact fingerprints
 

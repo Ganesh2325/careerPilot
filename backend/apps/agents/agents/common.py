@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date
 from typing import Any
 
-from ai.matching.scoring import CandidateInput, Evidence, JobInput, canonical_skill, location_matches
+from ai.matching.preferences import MISMATCH, location_status
+from ai.matching.scoring import CandidateInput, Evidence, JobInput, canonical_skill
+from apps.jobs.dedup import normalize_company
 from common.skills import find_skills_in_text
 
 
@@ -52,6 +55,7 @@ def candidate_from(profile: dict[str, Any], criteria: dict[str, Any]) -> Candida
         preferred_salary=criteria.get("preferred_salary"),
         freshness_days=criteria.get("freshness_days"),
         work_modes_are_priority=bool(criteria.get("work_modes_are_priority")),
+        excluded_companies=tuple(normalize_company(c) for c in criteria.get("company_exclude") or []),
     )
 
 
@@ -72,6 +76,7 @@ def job_from(job: dict[str, Any]) -> JobInput:
         salary_period=job.get("salary_period"),
         company_name=job.get("company_name") or "",
         posted_at=job.get("posted_at"),
+        company_keys=tuple(k for k in (job.get("company_key"), normalize_company(job.get("company_name") or "")) if k),
     )
 
 
@@ -88,9 +93,12 @@ def candidate_skill_names(profile: dict[str, Any]) -> set[str]:
 
 
 def location_ok(job: dict[str, Any], wanted: list[str]) -> bool:
-    return not wanted or any(
-        location_matches(job.get("location_text") or "", job.get("work_mode") or "", w) for w in wanted
-    )
+    """Not a known mismatch: an unstated location passes."""
+    return not wanted or location_status(job.get("location_text") or "", job.get("work_mode") or "", wanted) != MISMATCH
+
+
+def utc_date(now: Any) -> date:
+    return now.astimezone(UTC).date()
 
 
 def shortlist_size(settings: dict[str, Any], target_count: int | None) -> int:

@@ -8,13 +8,14 @@ from typing import Any
 from django.conf import settings as django_settings
 from django.utils import timezone
 
+from ai.matching.preferences import LOCATION_NOT_STATED
 from ai.matching.scoring import score_job, unsupported_claims
 from ai.prompts import load_prompt, structured_block, untrusted_block
 from ai.schemas.contracts import ContractError, MatchExplanation
 
 from ..llm import estimate_tokens
 from .base import Agent, AgentContext, AgentResult
-from .common import candidate_from, candidate_skill_names, job_from
+from .common import candidate_from, candidate_skill_names, job_from, utc_date
 
 TOKENS_PER_EXPLANATION = 500  # rough output allowance added to the prompt estimate
 
@@ -96,12 +97,18 @@ class JobMatchingAgent(Agent):
         jobs = ctx.tools.call("jobs.read", ids=list(ctx.input.get("job_ids") or []))
         candidate = candidate_from(profile, criteria)
         version = int(profile.get("profile_version") or ctx.workflow.profile_version)
-        now = timezone.now().isoformat()
+        now = timezone.now()
 
         reports: dict[str, dict[str, Any]] = {}
         for job in jobs:
             ctx.checkpoint()
-            reports[job["id"]] = score_job(job_from(job), candidate, profile_version=version, computed_at=now)
+            reports[job["id"]] = score_job(
+                job_from(job),
+                candidate,
+                profile_version=version,
+                computed_at=now.isoformat(),
+                today=utc_date(now),
+            )
 
         limitations: list[str] = []
         qa_findings: list[dict[str, Any]] = []
@@ -169,9 +176,10 @@ class JobMatchingAgent(Agent):
             report = reports[job_id]
             report["explanation"] = explanation.summary
             report["reasons_for"] = explanation.reasons_for
-            # Code-found eligibility concerns always stay visible, whatever the model wrote.
+            # Code-found eligibility concerns and an unstated location stay visible, whatever the model wrote.
+            unplaced = [r for r in report["reasons_against"] if r == LOCATION_NOT_STATED]
             report["reasons_against"] = list(
-                dict.fromkeys([*report["eligibility_concerns"], *explanation.reasons_against])
+                dict.fromkeys([*report["eligibility_concerns"], *unplaced, *explanation.reasons_against])
             )[:5]
             report["cited_fact_ids"] = list(dict.fromkeys(explanation.cited_fact_ids))
             report["explanation_source"] = "llm"

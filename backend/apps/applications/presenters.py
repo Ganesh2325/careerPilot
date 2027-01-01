@@ -9,8 +9,8 @@ from apps.jobs.services import latest_match
 from apps.resumes import generation as resume_service
 from apps.resumes.rendering import ResumeDocument
 
-from . import checks, preparation, services, state
-from .models import JobApplication, Readiness
+from . import checks, listing, preparation, services, state
+from .models import ApprovalStatus, JobApplication, Readiness
 
 
 def _id(value: Any) -> str | None:
@@ -40,8 +40,7 @@ def summary(a: JobApplication) -> dict[str, Any]:
 
 def allowed_actions(a: JobApplication) -> list[str]:
     actions: list[str] = []
-    stalled = a.status == state.PREPARING and preparation.is_stale(a)
-    if a.status in state.PREPARABLE or stalled:
+    if a.job_id and (a.status in state.PREPARABLE or preparation.is_stale(a)):  # a listing is needed
         actions.append("prepare")
     if a.status in state.EDITABLE:
         actions += ["edit_answers", "edit_cover_letter"]
@@ -55,6 +54,8 @@ def allowed_actions(a: JobApplication) -> list[str]:
         actions += ["update_status", "withdraw"]
     if a.status != state.PREPARING and services.can_delete(a):
         actions.append("delete")
+    if listing.can_relink(a):
+        actions.append("relink")
     return actions
 
 
@@ -123,6 +124,27 @@ def _letter(letter: Any) -> dict[str, Any] | None:
     }
 
 
+def _quality(quality: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Results stored before checks named their document get it filled in."""
+    if quality is None:
+        return None
+    rows = [{**c, "document": checks.DOCUMENTS.get(c["key"], "application")} for c in quality.get("checks") or []]
+    return {**quality, "checks": rows}
+
+
+def _approval_state(a: JobApplication) -> dict[str, Any]:
+    rows = list(a.approvals.all())  # newest first
+    found = next((x for x in rows if x.status == ApprovalStatus.ACTIVE), rows[0] if rows else None)
+    if found is None:
+        return {"status": "none", "approved_at": None, "expires_at": None, "reason": ""}
+    return {
+        "status": found.status,
+        "approved_at": iso(found.approved_at),
+        "expires_at": iso(found.expires_at),
+        "reason": found.reason,
+    }
+
+
 def detail(a: JobApplication) -> dict[str, Any]:
     required, unconfirmed = checks.missing_answers(a)
     quality = a.quality
@@ -165,8 +187,15 @@ def detail(a: JobApplication) -> dict[str, Any]:
             for d in a.documents.all()
         ],
         "cover_letter": _letter(services.latest_letter(a)),
-        "quality": quality,
+        "quality": _quality(quality),
         "approvals": approvals,
+        "approval_state": _approval_state(a),
+        "listing": listing.view(a),
+        "preparation": {
+            "stale": preparation.is_stale(a),
+            "attempts": a.preparation_attempts,
+            "last_error": a.preparation_error,
+        },
         "history": [
             {
                 "previous_status": h.previous_status,

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from common.skills import find_skills_in_text, lookup_skill
@@ -83,7 +84,8 @@ class JobInput:
     salary_currency: str | None = None
     salary_period: str | None = None
     company_name: str = ""
-    posted_at: str | None = None
+    posted_at: str | None = None  # stated by the source; never discovery or verification time
+    company_keys: tuple[str, ...] = ()  # normalized names, for the excluded-company rule
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,7 @@ class CandidateInput:
     preferred_employment_types: tuple[str, ...] = ()
     preferred_skills: tuple[str, ...] = ()
     min_salary: int | None = None
-    salary_currency: str | None = None
+    salary_currency: str | None = None  # min_salary and preferred_salary are annual
     work_authorization: str = ""
     requires_sponsorship: bool | None = None
     # Search preferences (see preferences.py). None of these are skills the candidate has.
@@ -121,6 +123,7 @@ class CandidateInput:
     preferred_salary: int | None = None
     freshness_days: int | None = None
     work_modes_are_priority: bool = False
+    excluded_companies: tuple[str, ...] = ()  # normalized names
 
     @property
     def years(self) -> float | None:
@@ -489,11 +492,12 @@ def score_job(
     weights: ScoringWeights = DEFAULT_WEIGHTS,
     profile_version: int = 0,
     computed_at: str = "",
+    today: date | None = None,
 ) -> dict[str, Any]:
     """Return a MatchReport dict (docs/api-reference.md). Deterministic for the same inputs."""
     from . import preferences  # preferences builds on the helpers above
 
-    checks = preferences.evaluate(job, candidate)
+    checks = preferences.evaluate(job, candidate, today=today)
     by_preference = {c.preference: c for c in checks}
     split = split_requirements(job.description_text, job.title, job.skills)
     have = {canonical_skill(name): fact_id for name, fact_id in candidate.skills.items()}
@@ -576,19 +580,12 @@ def score_job(
     parts: list[float] = []
     loc_evidence: list[str] = []
     location_fit: bool | None = None
-    if candidate.preferred_locations:
-        location_fit = any(location_matches(job.location_text, job.work_mode, w) for w in candidate.preferred_locations)
-        parts.append(1.0 if location_fit else 0.0)
-        if location_fit or job.location_text:
-            loc_detail = (
-                f"{job.location_text or 'Remote job'} "
-                f"{'matches' if location_fit else 'is outside'} your preferred locations."
-            )
-        else:
-            location_fit, loc_detail = None, "Location not stated by the posting."
-    elif country := by_preference.get("countries"):
-        location_fit = {preferences.MATCH: True, preferences.MISMATCH: False}.get(country.status)
-        loc_detail = country.detail
+    place = by_preference.get("locations") or by_preference.get("countries")
+    if place:
+        location_fit = {preferences.MATCH: True, preferences.MISMATCH: False}.get(place.status)
+        loc_detail = place.detail
+        if place.preference == "locations":  # an unstated location is neutral, not a miss
+            parts.append({True: 1.0, False: 0.0, None: 0.5}[location_fit])
     else:
         loc_detail = "No location preference set."
     loc_evidence.append(loc_detail)
@@ -681,11 +678,15 @@ def score_job(
     if location_fit is False:
         reasons_against.append(loc_detail)
     reasons_against.extend(concerns)
+    if place and place.status == preferences.NOT_STATED:
+        reasons_against.append(place.detail)
     if missing_preferred:
         reasons_against.append(f"Missing nice-to-have skills: {', '.join(missing_preferred[:5])}.")
 
     for check in checks:
-        if check.preference in ("countries", "experience_levels", "min_salary", "posting_freshness_days"):
+        if check.preference in (*preferences.LOCATION_PREFERENCES, "experience_levels", "min_salary"):
+            continue
+        if check.preference in ("excluded_companies", "posting_freshness_days") and check.status == preferences.MATCH:
             continue
         if check.status == preferences.MATCH:
             reasons_for.append(check.detail)

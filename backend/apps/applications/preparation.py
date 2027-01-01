@@ -2,15 +2,25 @@
 
 The API and the agents call the same three steps. Each step is safe to repeat: answers the user
 typed or confirmed and cover letters the user edited are kept. Nothing here approves or submits.
+
+One preparation at a time holds an application's lease (``preparation_token``). Every write checks
+the token under the row lock, so a worker that lost the lease, or whose application was withdrawn or
+relinked, writes nothing. A lease that expires is restarted by the beat task or when the application
+is read, up to ``APPLICATION_PREPARATION_MAX_ATTEMPTS`` times, then the application fails.
 """
 
 from __future__ import annotations
 
 import logging
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
+from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from ai.prompts import load_prompt, structured_block, system_instruction, untrusted_block
@@ -22,7 +32,7 @@ from apps.jobs.models import JobListing, ListingStatus
 from apps.resumes import generation as resume_service
 from apps.resumes.models import GenerationStatus, Resume
 
-from . import duplicates, services, state
+from . import duplicates, services, state, transitions
 from .cover_letter import (
     LENGTHS,
     TONES,
@@ -37,7 +47,8 @@ from .questions import STANDARD_QUESTIONS
 
 logger = logging.getLogger(__name__)
 
-STALE_PREPARATION = timedelta(minutes=10)
+STALE_PREPARATION = timedelta(minutes=10)  # the lease; each step renews it
+QUEUED, WORKER, AGENT = "queued", "worker", "agent"
 LETTER_OUTPUT_TOKENS = 800
 
 
@@ -58,28 +69,150 @@ def _check_job(application: JobApplication) -> None:
 
 
 def is_stale(application: JobApplication) -> bool:
-    """A preparation that never finished (the worker stopped) may be started again."""
-    started = application.preparing_started_at
-    return started is None or started < timezone.now() - STALE_PREPARATION
+    """A preparation whose lease ran out (the worker stopped) may be started again."""
+    if application.status != state.PREPARING:
+        return False
+    expires = application.preparation_lease_expires_at
+    if expires is None:
+        started = application.preparing_started_at
+        expires = started + STALE_PREPARATION if started else None
+    return expires is None or expires <= timezone.now()
 
 
-def begin(user: Any, application_id: Any, *, source: str = services.USER_SOURCE) -> JobApplication:
-    """Move to ``preparing``. An existing approval stops applying."""
+def new_token(holder: str) -> str:
+    return f"{holder}:{uuid.uuid4().hex}"
+
+
+def held_by(application: JobApplication, holder: str) -> str:
+    """The application's token when ``holder`` owns the lease, otherwise empty."""
+    token = application.preparation_token
+    return token if token.startswith(f"{holder}:") else ""
+
+
+def _lease(application: JobApplication, token: str) -> None:
+    application.preparation_token = token
+    application.preparation_lease_expires_at = timezone.now() + STALE_PREPARATION
+
+
+_LEASE_FIELDS = ["preparation_token", "preparation_lease_expires_at", "updated_at"]
+
+
+@contextmanager
+def holding(application: JobApplication) -> Iterator[JobApplication | None]:
+    """The locked row if this caller still holds the lease for the same listing, otherwise ``None``."""
+    token = application.preparation_token
+    with transaction.atomic():
+        current = (
+            JobApplication.objects.for_user(application.owner)
+            .select_for_update(of=("self",))
+            .filter(pk=application.pk, status=state.PREPARING)
+            .first()
+        )
+        if not token or current is None or current.preparation_token != token or current.job_id != application.job_id:
+            yield None
+            return
+        _lease(current, token)
+        current.save(update_fields=_LEASE_FIELDS)
+        yield current
+
+
+def begin(
+    user: Any,
+    application_id: Any,
+    *,
+    source: str = services.USER_SOURCE,
+    holder: str = QUEUED,
+    options: dict[str, str | None] | None = None,
+) -> JobApplication:
+    """Claim the preparation and move to ``preparing``. An existing approval stops applying."""
     services.refresh(services.get_application(user, application_id))
     with transaction.atomic():
         application = services.get_application(user, application_id, lock=True)
-        stale = application.status == state.PREPARING and is_stale(application)
+        stale = is_stale(application)
         if application.status not in state.PREPARABLE and not stale:
             raise DomainError("invalid_transition", "This application cannot be prepared now.", status_code=409)
         _check_job(application)
         approval = services.active_approval(application)
         if approval is not None:
-            services.close_approval(application, approval, ApprovalStatus.INVALIDATED)
+            services.close_approval(
+                application, approval, ApprovalStatus.INVALIDATED, reason="Preparation was started again."
+            )
         application.approved_at = None
         application.preparing_started_at = timezone.now()
         application.preparation_error = ""
-        services.change_status(application, state.PREPARING, source=source, reason="Preparation started.")
+        application.preparation_options = options or {}
+        application.preparation_attempts = application.preparation_attempts + 1 if stale else 1
+        _lease(application, new_token(holder))
+        if stale:
+            application.save()
+            transitions.note(application, source=source, reason="Preparation restarted.")
+        else:
+            services.change_status(application, state.PREPARING, source=source, reason="Preparation started.")
     return application
+
+
+def _enqueue(application: JobApplication) -> None:
+    owner_id, app_id = str(application.owner_id), str(application.pk)
+    token = application.preparation_token
+    tone = application.preparation_options.get("tone")
+    length = application.preparation_options.get("length")
+
+    def run() -> None:
+        from .tasks import prepare_application
+
+        run_in_background(prepare_application.delay, owner_id, app_id, tone, length, token)
+
+    transaction.on_commit(run)
+
+
+def recover(application: JobApplication) -> None:
+    """Restart a preparation whose lease expired, or fail it after too many attempts."""
+    with transaction.atomic():
+        current = services.get_application(application.owner, application.pk, lock=True)
+        if not is_stale(current):
+            return
+        limit = settings.APPLICATION_PREPARATION_MAX_ATTEMPTS
+        error = ""
+        if current.preparation_attempts >= limit:
+            error = f"Preparation stopped before finishing {current.preparation_attempts} times. Start it again."
+        else:
+            try:
+                _check_job(current)
+            except DomainError as exc:
+                error = str(exc.detail)
+        if error:
+            current.preparation_error = error[:500]
+            services.change_status(current, state.FAILED, source=services.SYSTEM_SOURCE, reason=error)
+            return
+        current.preparation_attempts += 1
+        current.preparation_error = "The previous attempt stopped before finishing."
+        _lease(current, new_token(QUEUED))
+        current.save()
+        transitions.note(
+            current,
+            source=services.SYSTEM_SOURCE,
+            reason=f"Preparation stopped before finishing; attempt {current.preparation_attempts} of {limit}.",
+        )
+        _enqueue(current)
+
+
+def recover_stale(user: Any = None) -> int:
+    """Used by the beat task (all users) and by the list endpoint (one user)."""
+    rows = JobApplication.objects.for_user(user) if user is not None else JobApplication.objects.all()
+    now = timezone.now()
+    rows = rows.filter(status=state.PREPARING).filter(
+        Q(preparation_lease_expires_at__lte=now) | Q(preparation_lease_expires_at__isnull=True)
+    )
+    found = 0
+    for application in rows.select_related("owner"):
+        if not is_stale(application):
+            continue
+        try:
+            recover(application)
+            found += 1
+        except Exception:
+            logger.exception("Could not recover a preparation", extra={"application_id": str(application.pk)})
+    return found
 
 
 def _attach_resume(application: JobApplication, *, use_tailoring: bool, toolbox: Any, llm_records: Any) -> None:
@@ -160,15 +293,21 @@ def prepare_resume_and_answers(
     application: JobApplication, *, use_tailoring: bool = True, toolbox: Any = None, llm_records: Any = None
 ) -> JobApplication:
     """First step. A resume that cannot be produced is a blocker, not a crash."""
+    error = ""
     try:
         _attach_resume(application, use_tailoring=use_tailoring, toolbox=toolbox, llm_records=llm_records)
     except DomainError as exc:
-        application.preparation_error = str(exc.detail)[:500]
-    with transaction.atomic():
-        _sync_questions(application)
-        application.prepared_at = timezone.now()
-        # Never writes the status: the user may have withdrawn while this was running.
-        application.save(
+        error = str(exc.detail)[:500]
+    with holding(application) as current:
+        if current is None:
+            return application
+        current.resume_generation = application.resume_generation
+        current.resume_version = application.resume_version
+        current.preparation_error = application.preparation_error = error
+        _sync_questions(current)
+        current.prepared_at = application.prepared_at = timezone.now()
+        # Never writes the status: that is the job of finish() and fail().
+        current.save(
             update_fields=["resume_generation", "resume_version", "preparation_error", "prepared_at", "updated_at"]
         )
     return application
@@ -232,49 +371,65 @@ def _draft_with_llm(
     return text
 
 
-def write_cover_letter(
+def _draft_letter(
     application: JobApplication,
     *,
-    tone: str | None = None,
-    length: str | None = None,
-    regenerate: bool = False,
+    tone: str | None,
+    length: str | None,
+    regenerate: bool,
     toolbox: Any = None,
     llm_records: Any = None,
-) -> JobApplication:
-    """Second step. Keeps an existing letter unless asked to regenerate (or the job facts changed it)."""
+) -> dict[str, str] | None:
+    """The letter to store, or ``None`` to keep the current one. Holds no lock (it may call a model)."""
     latest = services.latest_letter(application)
     explicit = regenerate or tone is not None or length is not None
     if latest is not None and not explicit and (latest.source == "user" or latest.quality_passed):
         context = letter_context(application.owner, application)
         if latest.source == "user" or not validate_letter(latest.text, context):
-            return application
+            return None
     tone = tone if tone in TONES else (latest.tone if latest else "professional")
     length = length if length in LENGTHS else (latest.length if latest else "standard")
     context = letter_context(application.owner, application)
     if not context.facts or not context.candidate_name:
-        return application
+        return None
     draft = _draft_with_llm(
         application.owner, context, tone=tone, length=length, toolbox=toolbox, llm_records=llm_records
     )
-    services.store_letter(
-        application,
-        text=draft or template_letter(context, tone=tone, length=length),
-        tone=tone,
-        length=length,
-        source="llm" if draft else "template",
+    return {
+        "text": draft or template_letter(context, tone=tone, length=length),
+        "tone": tone,
+        "length": length,
+        "source": "llm" if draft else "template",
+    }
+
+
+def write_cover_letter(
+    application: JobApplication,
+    *,
+    tone: str | None = None,
+    length: str | None = None,
+    toolbox: Any = None,
+    llm_records: Any = None,
+) -> JobApplication:
+    """Second step. Keeps an existing letter unless asked to change it (or the job facts changed it)."""
+    letter = _draft_letter(
+        application, tone=tone, length=length, regenerate=False, toolbox=toolbox, llm_records=llm_records
     )
+    if letter is not None:
+        with holding(application) as current:
+            if current is not None:
+                services.store_letter(current, **letter)
     return application
 
 
 def finish(application: JobApplication, *, source: str = services.SYSTEM_SOURCE) -> JobApplication:
     """Third step: quality checks, then the approval queue when everything passes."""
-    return services.revalidate(application, source=source)
+    return services.revalidate(application, source=source, token=application.preparation_token)
 
 
 def fail(application: JobApplication, message: str) -> None:
-    with transaction.atomic():
-        current = services.get_application(application.owner, application.pk, lock=True)
-        if current.status != state.PREPARING:
+    with holding(application) as current:
+        if current is None:
             return
         current.preparation_error = message[:500]
         services.change_status(current, state.FAILED, source=services.SYSTEM_SOURCE, reason=message)
@@ -286,22 +441,31 @@ def fail(application: JobApplication, message: str) -> None:
 def request_preparation(
     user: Any, application_id: Any, *, tone: str | None = None, length: str | None = None
 ) -> JobApplication:
-    application = begin(user, application_id)
-    owner_id, app_id = str(user.pk), str(application.pk)
-
-    def enqueue() -> None:
-        from .tasks import prepare_application
-
-        run_in_background(prepare_application.delay, owner_id, app_id, tone, length)
-
-    transaction.on_commit(enqueue)
+    with transaction.atomic():
+        application = begin(user, application_id, options={"tone": tone, "length": length})
+        _enqueue(application)
     application.refresh_from_db()
     return application
 
 
-def run_preparation(owner_id: str, application_id: str, tone: str | None, length: str | None) -> None:
-    application = JobApplication.objects.select_related("owner").filter(pk=application_id, owner_id=owner_id).first()
-    if application is None or application.status != state.PREPARING:
+def claim(owner_id: str, application_id: str, token: str) -> JobApplication | None:
+    """Swap the queued token for a worker token: a redelivered or superseded message claims nothing."""
+    with transaction.atomic():
+        application = (
+            JobApplication.objects.select_for_update(of=("self",))
+            .filter(pk=application_id, owner_id=owner_id, status=state.PREPARING)
+            .first()
+        )
+        if application is None or not held_by(application, QUEUED) or application.preparation_token != token:
+            return None
+        _lease(application, new_token(WORKER))
+        application.save(update_fields=_LEASE_FIELDS)
+    return application
+
+
+def run_preparation(owner_id: str, application_id: str, tone: str | None, length: str | None, token: str) -> None:
+    application = claim(owner_id, application_id, token)
+    if application is None:
         return
     try:
         prepare_resume_and_answers(application)
@@ -318,5 +482,11 @@ def regenerate_cover_letter(
     user: Any, application_id: Any, *, tone: str | None = None, length: str | None = None
 ) -> JobApplication:
     application = services.editable(user, application_id)
-    write_cover_letter(application, tone=tone, length=length, regenerate=True)
-    return services.revalidate(application, source=services.USER_SOURCE)
+    before = services.latest_letter(application)
+    letter = _draft_letter(application, tone=tone, length=length, regenerate=True)
+    with services.editing(user, application_id) as current:
+        if services.latest_letter(current) != before:
+            raise DomainError("review_changed", "The cover letter changed meanwhile. Try again.", status_code=409)
+        if letter is not None:
+            services.store_letter(current, **letter)
+    return current

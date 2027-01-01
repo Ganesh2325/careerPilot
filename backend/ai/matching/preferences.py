@@ -6,16 +6,28 @@ eligibility  only the user can confirm it; never inferred, never filters
 expansion    widens the search; never treated as a skill or title the candidate has
 
 A fact the posting does not state is ``not_stated``, never a mismatch.
+
+``verdict`` is the one rule for hard constraints. The discovery prefilter, ranking (through
+``evaluate``), application quality checks and approval checks all use it. The clock is passed in as
+``today``; nothing here reads it.
+
+Freshness is a calendar age: ``today`` minus the posting date, both as UTC dates. With a window of N
+days, an age of N or less matches and N + 1 or more does not. Only the posting date the source states
+counts, never when CareerPilot discovered or verified the job.
+
+Salary preferences (minimum and preferred) are annual amounts. A posting is compared only in the same
+currency with a yearly period, or a monthly one times 12. Nothing is converted between currencies.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 
 from common.skills import lookup_skill
 
-from .scoring import CandidateInput, JobInput, canonical_skill, split_requirements
+from .scoring import CandidateInput, JobInput, canonical_skill, location_matches, split_requirements
 
 HARD, SOFT, ELIGIBILITY, EXPANSION = "hard", "soft", "eligibility", "expansion"
 MATCH, MISMATCH, NOT_STATED, NEEDS_CONFIRMATION = "match", "mismatch", "not_stated", "needs_confirmation"
@@ -43,6 +55,8 @@ CLASSIFICATION: dict[str, str] = {
 }
 
 MAX_BONUS = 5
+LOCATION_NOT_STATED = "Location not stated by the posting."
+LOCATION_PREFERENCES = ("locations", "countries")
 
 
 @dataclass(frozen=True)
@@ -54,6 +68,39 @@ class Check:
 
     def to_dict(self) -> dict[str, str]:
         return {"preference": self.preference, "class": self.kind, "status": self.status, "detail": self.detail[:300]}
+
+
+@dataclass(frozen=True)
+class Verdict:
+    reason: str | None  # the first hard mismatch; None when the job passes
+    warnings: tuple[str, ...] = ()  # hard location constraints that could not be checked
+
+
+# Dates and places ------------------------------------------------------------------------------
+
+
+def calendar_age_days(posted_at: datetime | str, today: date) -> int:
+    """Whole UTC calendar days between the posting date and ``today`` (negative if in the future)."""
+    posted = datetime.fromisoformat(posted_at) if isinstance(posted_at, str) else posted_at
+    if posted.tzinfo is not None:
+        posted = posted.astimezone(UTC)
+    return (today - posted.date()).days
+
+
+def location_status(location_text: str, work_mode: str, wanted: tuple[str, ...] | list[str]) -> str:
+    """One job against the wanted locations. No location text on a job not known to be remote is
+    ``not_stated``."""
+    if any(location_matches(location_text, work_mode, w) for w in wanted):
+        return MATCH
+    return NOT_STATED if not location_text.strip() and work_mode != "remote" else MISMATCH
+
+
+def _location_check(job: JobInput, wanted: tuple[str, ...]) -> tuple[str, str]:
+    status = location_status(job.location_text, job.work_mode, wanted)
+    if status == NOT_STATED:
+        return status, LOCATION_NOT_STATED
+    word = "matches" if status == MATCH else "is outside"
+    return status, f"{job.location_text or 'Remote job'} {word} your preferred locations."
 
 
 # Readers ---------------------------------------------------------------------------------------
@@ -126,12 +173,14 @@ def countries_in(text: str) -> set[str]:
     }
 
 
-def _country_check(job: JobInput, wanted: tuple[str, ...]) -> tuple[str, str]:
+def country_status(location_text: str, work_mode: str, wanted: tuple[str, ...] | list[str]) -> tuple[str, str]:
     names = {_COUNTRY_ALIASES.get(w.strip().lower(), w.strip().lower()) for w in wanted}
-    place = job.location_text
+    place = location_text.strip()
+    if not place:
+        return NOT_STATED, LOCATION_NOT_STATED
     if any(_mentions(n, place) for n in names):
         return MATCH, f"{place} is in a country you selected."
-    if job.work_mode == "remote" and re.search(r"\b(worldwide|anywhere|global)\b", place, re.IGNORECASE):
+    if work_mode == "remote" and re.search(r"\b(worldwide|anywhere|global)\b", place, re.IGNORECASE):
         return MATCH, "The job is remote and open to any country."
     found = countries_in(place)
     if not found:
@@ -160,7 +209,7 @@ def _level_check(job: JobInput, levels: tuple[str, ...]) -> tuple[str, str]:
 
 # Salary ------------------------------------------------------------------------------------------
 
-_TO_YEAR = {"year": 1, "month": 12}  # stored preferences are annual; hourly pay is not comparable
+_TO_YEAR = {"year": 1, "month": 12}  # ``wanted`` is annual; hourly pay is not comparable
 
 
 def _salary_check(job: JobInput, wanted: int, currency: str | None) -> tuple[str, str]:
@@ -186,8 +235,10 @@ def _salary_check(job: JobInput, wanted: int, currency: str | None) -> tuple[str
 # Evaluation --------------------------------------------------------------------------------------
 
 
-def evaluate(job: JobInput, candidate: CandidateInput) -> list[Check]:
-    """One check per preference the user set. The prefilter and the match report share this result."""
+def evaluate(job: JobInput, candidate: CandidateInput, *, today: date | None = None) -> list[Check]:
+    """One check per preference the user set. The prefilter and the match report share this result.
+
+    ``today`` is required when there is a freshness window and the posting states a date."""
     checks: list[Check] = []
 
     def add(preference: str, status: str, detail: str, kind: str | None = None) -> None:
@@ -198,6 +249,14 @@ def evaluate(job: JobInput, candidate: CandidateInput) -> list[Check]:
     required = set(split.required) | listed
     stated = required | set(split.preferred)
     posting = " ".join((job.title, job.company_name, job.description_text, *job.skills))
+
+    if candidate.excluded_companies:
+        excluded = bool(set(job.company_keys) & set(candidate.excluded_companies))
+        add(
+            "excluded_companies",
+            MISMATCH if excluded else MATCH,
+            "The company is in your excluded list." if excluded else "The company is not excluded.",
+        )
 
     if candidate.excluded_technologies:
         where = " ".join((job.title, split.required_text, *job.skills))
@@ -247,12 +306,18 @@ def evaluate(job: JobInput, candidate: CandidateInput) -> list[Check]:
                 kind,
             )
 
-    if candidate.countries and not candidate.preferred_locations:
-        add("countries", *_country_check(job, candidate.countries))
+    if candidate.preferred_locations:
+        add("locations", *_location_check(job, candidate.preferred_locations))
+    elif candidate.countries:
+        add("countries", *country_status(job.location_text, job.work_mode, candidate.countries))
 
     if candidate.freshness_days:
         if job.posted_at is None:
             add("posting_freshness_days", NOT_STATED, "Posting date not stated.")
+        elif today is None:
+            raise ValueError("today is required to check posting freshness.")
+        elif calendar_age_days(job.posted_at, today) > candidate.freshness_days:
+            add("posting_freshness_days", MISMATCH, f"Posted more than {candidate.freshness_days} days ago.")
         else:
             add("posting_freshness_days", MATCH, f"Posted on {job.posted_at[:10]}.")
 
@@ -302,8 +367,17 @@ def wanted_coverage(job: JobInput, candidate: CandidateInput) -> tuple[list[str]
     return covered, [s for s in candidate.wanted_skills if s not in covered]
 
 
-def hard_filter_reason(job: JobInput, candidate: CandidateInput) -> str | None:
-    return next((c.detail for c in evaluate(job, candidate) if c.kind == HARD and c.status == MISMATCH), None)
+def verdict(job: JobInput, candidate: CandidateInput, *, today: date | None = None) -> Verdict:
+    """The shared hard-constraint rule. Soft preferences and eligibility questions never affect it."""
+    checks = evaluate(job, candidate, today=today)
+    return Verdict(
+        next((c.detail for c in checks if c.kind == HARD and c.status == MISMATCH), None),
+        tuple(c.detail for c in checks if c.preference in LOCATION_PREFERENCES and c.status == NOT_STATED),
+    )
+
+
+def hard_filter_reason(job: JobInput, candidate: CandidateInput, *, today: date | None = None) -> str | None:
+    return verdict(job, candidate, today=today).reason
 
 
 def bonus(checks: list[Check]) -> int:

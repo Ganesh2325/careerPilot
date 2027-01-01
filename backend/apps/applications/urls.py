@@ -19,5 +19,6 @@ urlpatterns = [
     path(f"{item}reject/", api.WithdrawView.as_view(), name="application-reject"),
     path(f"{item}withdraw/", api.WithdrawView.as_view(), name="application-withdraw"),
     path(f"{item}mark-submitted/", api.MarkSubmittedView.as_view(), name="application-mark-submitted"),
+    path(f"{item}relink/", api.RelinkView.as_view(), name="application-relink"),
     path(f"{item}status/", api.StatusView.as_view(), name="application-status"),
 ]

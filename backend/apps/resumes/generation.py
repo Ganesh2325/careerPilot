@@ -507,6 +507,12 @@ def recompute(generation: ResumeGeneration, *, facts: list[Fact] | None = None, 
     generation.status = GenerationStatus.COMPLETED if quality["passed"] else GenerationStatus.BLOCKED
 
 
+def _lock_applications(generation_id: Any) -> None:
+    from apps.applications.services import lock_applications_using
+
+    lock_applications_using(generation_id=generation_id)
+
+
 def _editable(user: Any, generation_id: Any) -> ResumeGeneration:
     generation = get_generation(user, generation_id)
     generation = ResumeGeneration.objects.select_for_update().select_related("owner", "job").get(pk=generation.pk)
@@ -517,6 +523,7 @@ def _editable(user: Any, generation_id: Any) -> ResumeGeneration:
 
 @transaction.atomic
 def set_change_reverted(user: Any, generation_id: Any, change_id: Any, *, reverted: bool) -> ResumeGeneration:
+    _lock_applications(generation_id)
     generation = _editable(user, generation_id)
     change = generation.changes.filter(pk=change_id).first()
     if change is None:
@@ -555,6 +562,7 @@ def accept_generation(user: Any, generation_id: Any) -> ResumeGeneration:
     """
     with transaction.atomic():
         generation = get_generation(user, generation_id)
+        _lock_applications(generation.pk)
         generation = ResumeGeneration.objects.select_for_update().select_related("owner", "job").get(pk=generation.pk)
         if generation.status not in (GenerationStatus.COMPLETED, GenerationStatus.BLOCKED):
             raise DomainError("not_completed", "This resume has not finished generating.", status_code=409)
@@ -611,8 +619,10 @@ def accept_generation(user: Any, generation_id: Any) -> ResumeGeneration:
     return generation
 
 
+@transaction.atomic
 def delete_generation(user: Any, generation_id: Any) -> None:
     generation = get_generation(user, generation_id)
+    _lock_applications(generation.pk)
     record("resume.tailoring_deleted", actor=user, target=generation)
     generation.delete()  # an accepted ResumeVersion is a separate row and stays
 

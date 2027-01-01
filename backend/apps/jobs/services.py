@@ -21,8 +21,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
 
-from ai.matching.preferences import country_search_terms
-from ai.matching.scoring import location_matches
+from ai.matching.preferences import MISMATCH, country_search_terms, country_status, location_status
 from apps.audit.services import record
 from apps.core.background import run_in_background
 from apps.core.exceptions import DomainError
@@ -413,6 +412,9 @@ def upsert_job(user: Any, job: NormalizedJob, *, now: datetime | None = None) ->
         payload_hash=prepared.payload_hash,
     )
     _record_probable_duplicates(user, listing, prepared.candidate)
+    from apps.applications import listing as application_listing
+
+    application_listing.adopt(user, listing)
     return listing, UpsertOutcome.NEW
 
 
@@ -619,7 +621,13 @@ def resolve_duplicate(user: Any, listing_id: Any, *, other_id: Any, decision: st
         rec.listing, rec.other_listing, rec.decision = listing, other, DuplicateDecision.DUPLICATE
         rec.save(update_fields=["listing", "other_listing", "decision", "updated_at"])
         _merge_into(listing, other)
+        from apps.applications import listing as application_listing
+        from apps.applications import services as application_services
+
+        moved = application_listing.relink_merged(user, listing, other)
         other.delete()
+        for application in moved:
+            application_services.revalidate(application)
     record("jobs.duplicate_resolved", actor=user, target=listing, decision=decision, other=str(other_id))
     return get_listing(user, listing_id)
 
@@ -704,6 +712,8 @@ def start_search(
         "freshness_days": freshness_days or (profile.posting_freshness_days if profile else None),
         "sources": requested or None,
     }
+    if not _clean_list(locations) and profile and not profile.locations and profile.countries:
+        query["countries"] = _clean_list(profile.countries)
     with transaction.atomic():
         run = JobSearchRun.objects.create(owner=user, search_profile=profile, query=query)
         record("jobs.search_started", actor=user, target=run)
@@ -737,9 +747,15 @@ def matches_query(job: NormalizedJob, query: SourceQuery, now: datetime) -> bool
         title = _tokens(job.title)
         if not any((words := _tokens(k)) and words <= title for k in query.keywords):
             return False
-    if query.locations:
+    if query.locations or query.countries:
         mode = detect_work_mode(job.title, job.location_text, "", hint=job.work_mode_hint)
-        if not any(location_matches(job.location_text, mode, wanted) for wanted in query.locations):
+        place = _one_line(job.location_text)
+        status = (
+            country_status(place, mode, query.countries)[0]
+            if query.countries
+            else location_status(place, mode, query.locations)
+        )
+        if status == MISMATCH:  # an unstated location or country is kept
             return False
     # A posting with no stated date is kept; only a stated old date excludes it.
     if query.freshness_days and job.posted_at is not None:
@@ -877,6 +893,7 @@ def search_single_source(
     freshness_days: int | None = None,
     max_jobs: int | None = None,
     now: datetime | None = None,
+    countries: list[str] | None = None,
 ) -> SingleSourceResult:
     """Search one source for the user and store what it finds (used by the job discovery agent).
 
@@ -889,6 +906,7 @@ def search_single_source(
         keywords=tuple(_clean_list(keywords)),
         locations=tuple(_clean_list(locations)),
         freshness_days=freshness_days,
+        countries=tuple(_clean_list(countries)),
     )
     boards = list(JobBoardSubscription.objects.for_user(user).filter(source_key=source_key))
     collected: list[str] = []
@@ -918,6 +936,7 @@ def execute_search_run(run_id: Any) -> None:
             keywords=tuple(q.get("keywords") or ()),
             locations=tuple(q.get("locations") or ()),
             freshness_days=q.get("freshness_days"),
+            countries=tuple(q.get("countries") or ()),
         )
         keys = q.get("sources") or [a.key for a in registry.enabled() if a.get_source_metadata().supports_search]
         boards: dict[str, list[JobBoardSubscription]] = {}

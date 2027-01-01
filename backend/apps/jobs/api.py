@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from django.db.models import Exists, F, OuterRef, Q
@@ -311,7 +311,9 @@ class JobListView(generics.ListAPIView):
             refs = JobSourceReference.objects.filter(listing=OuterRef("pk"), source_key=f["source"])
             qs = qs.filter(Exists(refs))
         if f.get("freshness_days"):
-            qs = qs.filter(posted_at__gte=timezone.now() - timedelta(days=f["freshness_days"]))
+            # Calendar age in UTC days, as in ai.matching.preferences.
+            first_day = timezone.now().astimezone(UTC).date() - timedelta(days=f["freshness_days"])
+            qs = qs.filter(posted_at__gte=datetime.combine(first_day, time.min, tzinfo=UTC))
         if statuses := _csv(f.get("status"), ListingStatus.values, "status"):
             qs = qs.filter(status__in=statuses)
         states = _csv(f.get("user_state"), UserState.values, "user_state")

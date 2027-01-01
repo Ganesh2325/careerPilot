@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
 
-from ai.matching.preferences import hard_filter_reason
-from apps.agents.agents.common import candidate_from, job_from
+from ai.matching.preferences import verdict
+from apps.agents.agents.common import candidate_from, job_from, utc_date
 from apps.agents.tools import ToolBox, listing_dict
-from apps.jobs.dedup import normalize_company
 from apps.jobs.models import ListingStatus, UserState
 from apps.resumes import generation as resume_service
 from apps.resumes.models import GenerationStatus
@@ -20,6 +19,17 @@ from .cover_letter import letter_mentions_role_and_company, validate_letter
 
 BLOCK, WARN = "block", "warn"
 ANSWER_CHECKS = ("required_answers", "sensitive_confirmed")
+# The part of the package each check is about (``quality.checks[].document``).
+DOCUMENTS = {
+    "resume": "resume",
+    "cover_letter": "cover_letter",
+    "required_answers": "answers",
+    "sensitive_confirmed": "answers",
+    "answers_current": "answers",
+    "job_open": "job",
+    "duplicate": "application",
+    "preferences": "job",
+}
 VERIFY_WINDOW = timedelta(days=7)
 
 
@@ -131,24 +141,24 @@ def criteria_from_preferences(user: Any) -> dict[str, Any]:
     return criteria
 
 
-def _preferences(application: Any) -> list[str]:
+def _preferences(application: Any, now: datetime) -> tuple[list[str], list[str]]:
     job = application.job
     if job is None:
-        return []
+        return [], []
     user = application.owner
     current = criteria_from_preferences(user)
     criteria = dict(application.criteria_snapshot or current)
     excluded = {*(criteria.get("company_exclude") or []), *(current.get("company_exclude") or [])}
-    if normalize_company(job.company_name) in {normalize_company(c) for c in excluded}:
-        return ["The company is in your excluded list."]
+    criteria["company_exclude"] = sorted(excluded)
     box = ToolBox(user=user, workflow=None, granted={"profile.read_verified"})
     candidate = candidate_from(box.call("profile.read_verified"), criteria)
-    reason = hard_filter_reason(job_from(listing_dict(job)), candidate)
-    return [reason] if reason else []
+    found = verdict(job_from(listing_dict(job, now)), candidate, today=utc_date(now))
+    return ([found.reason] if found.reason else []), list(found.warnings)
 
 
-def run(application: Any) -> dict[str, Any]:
+def run(application: Any, *, now: datetime | None = None) -> dict[str, Any]:
     """The API ``Quality`` shape."""
+    now = now or timezone.now()
     required, unconfirmed = missing_answers(application)
     results: list[tuple[str, str, list[str], list[str]]] = [
         ("resume", "Resume uses verified facts and passes its checks", *_resume(application)),
@@ -159,11 +169,12 @@ def run(application: Any) -> dict[str, Any]:
         ("answers_current", "Answers match your current profile", _answers_current(application), []),
         ("job_open", "The job is open", *_job(application)),
         ("duplicate", "Not already applied", *_duplicate(application)),
-        ("preferences", "Meets your must-have preferences", _preferences(application), []),
+        ("preferences", "Meets your must-have preferences", *_preferences(application, now)),
     ]  # fmt: skip
     checks = [
         {
             "key": key,
+            "document": DOCUMENTS[key],
             "label": label,
             "passed": not blocking,
             "severity": BLOCK if blocking or not warnings else WARN,
@@ -177,7 +188,7 @@ def run(application: Any) -> dict[str, Any]:
         "blocking_findings": blocking_findings,
         "warnings": [f for _, _, _, warnings in results for f in warnings],
         "checks": checks,
-        "validated_at": timezone.now().isoformat(),
+        "validated_at": now.isoformat(),
     }
 
 

@@ -22,7 +22,7 @@ from apps.core.pagination import DefaultPagination
 from apps.resumes.generation_api import IgnoreFormatNegotiation
 from apps.resumes.rendering import DOCX_MIME, PDF_MIME, layout_letter, render_letter_docx, render_pdf
 
-from . import preparation, presenters, services, state
+from . import listing, preparation, presenters, services, state
 from .cover_letter import LENGTHS, MAX_LETTER_CHARS, TONES
 from .models import JobApplication
 from .questions import FIELD_TYPES
@@ -73,6 +73,10 @@ class ApproveSerializer(serializers.Serializer):
     checksum = serializers.CharField(max_length=64)
 
 
+class RelinkSerializer(serializers.Serializer):
+    job_id = serializers.UUIDField()
+
+
 class ReasonSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
 
@@ -112,7 +116,11 @@ def _valid(serializer_class: type[serializers.Serializer], data: Any) -> dict[st
 
 
 def _detail(user: Any, application_id: Any, code: int = status.HTTP_200_OK) -> Response:
-    application = services.refresh(services.get_application(user, application_id))
+    application = services.get_application(user, application_id)
+    if preparation.is_stale(application):  # local mode has no beat
+        preparation.recover(application)
+        application = services.get_application(user, application_id)
+    application = services.refresh(application)
     return Response(presenters.detail(application), status=code)
 
 
@@ -124,6 +132,7 @@ class ApplicationListView(_Base):
     @extend_schema(parameters=[ListQuerySerializer], responses={200: dict})
     def get(self, request: Request) -> Response:
         query = _valid(ListQuerySerializer, request.query_params)
+        preparation.recover_stale(request.user)
         services.sync_approvals(request.user)
         rows = JobApplication.objects.for_user(request.user)
         if query.get("status"):
@@ -261,6 +270,13 @@ class StatusView(ActionView):
 
     def perform(self, user: Any, application_id: Any, data: dict[str, Any]) -> None:
         services.update_status(user, application_id, data["status"], data["note"])
+
+
+class RelinkView(ActionView):
+    serializer_class = RelinkSerializer
+
+    def perform(self, user: Any, application_id: Any, data: dict[str, Any]) -> None:
+        listing.relink(user, application_id, data["job_id"])
 
 
 class CoverLetterExportView(_Base):

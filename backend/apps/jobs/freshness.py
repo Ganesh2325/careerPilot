@@ -16,6 +16,8 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import TypedDict
 
+from ai.matching.preferences import calendar_age_days
+
 NEW_MAX_DAYS = 3
 RECENT_MAX_DAYS = 14
 STALE_AFTER = timedelta(days=7)
@@ -60,10 +62,10 @@ def assess(posted_at: datetime | None, last_verified_at: datetime | None, now: d
 
 
 def within_days(posted_at: datetime | None, days: int, now: datetime | None = None) -> bool:
-    """Posted within the last ``days`` days. False when the posting date is unknown."""
+    """Calendar age of at most ``days`` UTC days. False when the posting date is unknown."""
     if posted_at is None:
         return False
-    return (now or datetime.now(tz=UTC)) - posted_at <= timedelta(days=days)
+    return calendar_age_days(posted_at, (now or datetime.now(tz=UTC)).astimezone(UTC).date()) <= days
 
 
 def is_repost(known_posted_at: datetime | None, incoming_posted_at: datetime | None) -> bool:

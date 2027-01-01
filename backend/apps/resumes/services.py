@@ -227,6 +227,9 @@ def update_resume(user: Any, resume_id: Any, *, title: str | None = None, is_mas
 def delete_resume(user: Any, resume_id: Any, *, permanent: bool = False) -> None:
     """Soft delete (purged after 30 days) or permanent delete. Verified facts stay; unreviewed ones go."""
     resume = get_resume(user, resume_id)
+    from apps.applications.services import lock_applications_using
+
+    lock_applications_using(resume_id=resume.pk)
     VerifiedProfessionalFact.objects.for_user(user).alive().filter(
         source_resume_version__resume=resume, origin=FactOrigin.RESUME_EXTRACTION, status=FactStatus.UNVERIFIED
     ).update(deleted_at=timezone.now())
@@ -241,6 +244,9 @@ def delete_resume(user: Any, resume_id: Any, *, permanent: bool = False) -> None
 
 
 def _purge(resume: Resume) -> None:
+    from apps.applications.services import lock_applications_using
+
+    lock_applications_using(resume_id=resume.pk)
     keys = list(resume.versions.values_list("storage_key", flat=True))
     resume.delete()
     transaction.on_commit(lambda: delete_stored_files.delay(keys))
